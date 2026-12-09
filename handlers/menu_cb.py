@@ -18,6 +18,9 @@ class Topup(StatesGroup):
     
 class AdminWithdraw(StatesGroup):
     waiting_check = State()
+    waiting_reject_reason = State()
+    
+
 
 # ==========================================
 # НАСТРОЙКИ ССЫЛОК (МЕНЯЙ ТУТ)
@@ -187,33 +190,64 @@ async def start_withdraw(cb: CallbackQuery, state: FSMContext):
 async def process_withdraw_amount(message: Message, state: FSMContext):
     try:
         amount = float(message.text.strip())
+        if amount <= 0: raise ValueError
     except ValueError:
-        await message.reply("❌ Введите число.")
+        await message.reply("❌ Пожалуйста, введите корректное число больше нуля.")
         return
     
-    # Создаём заявку
-    supabase.table("withdrawals").insert({
-        "user_id": message.from_user.id,
-        "amount": amount,
-        "status": "pending"
-    }).execute()
+    user_id = message.from_user.id
+    username = message.from_user.username or "нет_юза"
     
-    # Уведомляем админа
+    # 1. ПОЛУЧАЕМ АКТУАЛЬНЫЙ БАЛАНС ПОЛЬЗОВАТЕЛЯ
+    from utils import get_user_row  # Импортируем функцию получения юзера
+    user = get_user_row(user_id) or {}
+    current_balance = float(user.get("balance", 0))
+    
+    # 2. ПРОВЕРЯЕМ, ХВАТАЕТ ЛИ ДЕНЕГ
+    if amount > current_balance:
+        await message.reply(f"❌ Недостаточно средств. Ваш баланс: {current_balance:.2f} USDT.")
+        return
+    
+    # 3. СПИСЫВАЕМ БАЛАНС СРАЗУ (Заморозка)
+    supabase.table("users").update({
+        "balance": current_balance - amount
+    }).eq("user_id", user_id).execute()
+    
+    # 4. СОЗДАЕМ ЗАЯВКУ
+    try:
+        supabase.table("withdrawals").insert({
+            "user_id": user_id,
+            "amount": amount,
+            "status": "pending"
+        }).execute()
+    except Exception as e:
+        # Если база упала, возвращаем деньги обратно
+        supabase.table("users").update({
+            "balance": current_balance
+        }).eq("user_id", user_id).execute()
+        await message.reply(f"❌ Ошибка базы данных: {e}")
+        await state.clear()
+        return
+    
+    # 5. Уведомляем админа
     kb = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
-            text=f"✅ Отправить чек {amount} USDT",
-            callback_data=f"approve_wd:{message.from_user.id}:{amount}"
+            text=f"✅ Подтвердить вывод {amount} USDT",
+            callback_data=f"approve_wd:{user_id}:{amount}"
         )
     ]])
+    
     await message.bot.send_message(
         ADMIN_ID,
-        f"📤 Новая заявка на вывод\n"
-        f"👤 User: {message.from_user.id} (@{message.from_user.username})\n"
-        f"💰 Сумма: {amount:.2f} USDT",
-        reply_markup=kb
+        f"📤 <b>Новая заявка на вывод</b>\n"
+        f"👤 User: <code>{user_id}</code> (@{username})\n"
+        f"💰 Сумма: {amount:.2f} USDT\n"
+        f"💳 Баланс после заморозки: {current_balance - amount:.2f} USDT",
+        reply_markup=kb,
+        parse_mode="HTML"
     )
     
-    await message.reply("✅ Заявка создана. Ожидайте подтверждения.")
+    await message.reply(f"✅ Заявка на вывод {amount:.2f} USDT создана. Средства заморожены до подтверждения администратором.")
     await state.clear()
 
 @router.callback_query(F.data.startswith("approve_wd:"))
@@ -448,64 +482,70 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
 
 # 3. Обработчик кнопки подтверждения от админа
 @router.callback_query(F.data.startswith("approve_wd:"))
-async def admin_approve(cb: CallbackQuery):
-    if cb.from_user.id != ADMIN_ID:
-        await cb.answer("У вас нет прав для этого действия.", show_alert=True)
-        return
+async def admin_approve(cb: CallbackQuery, state: FSMContext):
+    if cb.from_user.id != ADMIN_ID: return
+    req_number = int(cb.data.split(":")[1])
     
-    _, user_id, amount = cb.data.split(":")
-    user_id = int(user_id)
-    amount = float(amount)
-    
-    # Тут ты вручную создаешь чек (например, в боте CryptoBot) и вставляешь ссылку сюда
-    CHECK_LINK = "https://t.me/CryptoBot?start=XXXXX"  # <-- Сюда вставляешь реальную ссылку на чек
-    
-    try:
-        await cb.bot.send_message(
-            user_id,
-            f"✅ Ваша заявка на вывод {amount:.2f} USDT одобрена.\n"
-            f"💳 Получите средства: {CHECK_LINK}"
-        )
-        # Обновляем статус в БД
-        supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", user_id).eq("amount", amount).eq("status", "pending").execute()
-        await cb.message.edit_text(cb.message.text + "\n\n✅ Чек отправлен.")
-    except Exception as e:
-        await cb.answer(f"Ошибка: {e}", show_alert=True)
-        
-    await cb.answer("Готово")
+    await state.update_data(req_number=req_number)
+    await state.set_state(AdminWithdraw.waiting_check)
+    await cb.message.reply(f"Отправь мне чек для заявки #{req_number}.")
+    await cb.answer()
     
 @router.message(AdminWithdraw.waiting_check)
 async def process_admin_check(message: Message, state: FSMContext):
-    # Проверка на всякий случай, чтобы не-админ не смог сюда попасть
-    if message.from_user.id != ADMIN_ID:
-        return
-
-    # Достаем данные заявки
+    if message.from_user.id != ADMIN_ID: return
     data = await state.get_data()
-    target_user_id = data.get("target_user_id")
-    amount = data.get("withdraw_amount")
+    req_number = data.get("req_number")
     
-    # Текст, который ты отправил (ссылка на чек)
-    check_text = message.text or message.caption
+    check_text = message.text
+    if not check_text: return
     
-    if not check_text:
-        await message.reply("❌ Отправь текст или ссылку на чек.")
-        return
+    # Достаем инфу о заявке
+    res = supabase.table("withdrawals").select("user_id, amount").eq("request_number", req_number).execute()
+    if not res.data: return
+    user_id = res.data[0]["user_id"]
+    amount = res.data[0]["amount"]
+    
+    await message.bot.send_message(user_id, f"✅ Ваша заявка на вывод #{req_number} ({amount} USDT) одобрена.\n💳 Получите средства: {check_text}")
+    supabase.table("withdrawals").update({"status": "approved"}).eq("request_number", req_number).execute()
+    await message.reply("✅ Чек отправлен!")
+    await state.clear()
+    
+@router.callback_query(F.data.startswith("reject_wd:"))
+async def admin_reject(cb: CallbackQuery, state: FSMContext):
+    if cb.from_user.id != ADMIN_ID: return
+    req_number = int(cb.data.split(":")[1])
+    
+    await state.update_data(req_number=req_number)
+    await state.set_state(AdminWithdraw.waiting_reject_reason)
+    await cb.message.reply(f"Напиши причину отмены для заявки #{req_number}.")
+    await cb.answer()
 
-    try:
-        # Отправляем чек пользователю
-        await message.bot.send_message(
-            target_user_id,
-            f"✅ Ваша заявка на вывод {amount:.2f} USDT одобрена.\n"
-            f"💳 Получите средства: {check_text}"
-        )
-        
-        # Обновляем статус заявки в БД
-        supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", target_user_id).eq("amount", amount).eq("status", "pending").execute()
-        
-        await message.reply("✅ Чек успешно отправлен пользователю!")
-    except Exception as e:
-        await message.reply(f"❌ Ошибка при отправке чека пользователю: {e}")
-        
-    # Очищаем состояние, чтобы следующее сообщение ты мог писать боту просто так
+@router.message(AdminWithdraw.waiting_reject_reason)
+async def process_reject_reason(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID: return
+    data = await state.get_data()
+    req_number = data.get("req_number")
+    reason = message.text
+    
+    # Достаем инфу
+    res = supabase.table("withdrawals").select("user_id, amount").eq("request_number", req_number).execute()
+    if not res.data: return
+    user_id = res.data[0]["user_id"]
+    amount = float(res.data[0]["amount"])
+    
+    # Возвращаем баланс
+    supabase.rpc("add_balance", {"p_user_id": user_id, "p_amount": amount}).execute()
+    
+    # Обновляем статус
+    supabase.table("withdrawals").update({"status": "rejected", "cancel_reason": reason}).eq("request_number", req_number).execute()
+    
+    # Уведомляем юзера
+    await message.bot.send_message(
+        user_id,
+        f"❌ Ваша заявка на вывод #{req_number} на сумму {amount:.2f} USDT отклонена.\n"
+        f"📝 Причина: {reason}\n"
+        f"💰 Средства возвращены на ваш баланс."
+    )
+    await message.reply("✅ Заявка отклонена, средства возвращены пользователю.")
     await state.clear()

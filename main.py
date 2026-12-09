@@ -6,13 +6,14 @@ from config import BOT_TOKEN
 from keep_alive import start_web_server
 from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb
 
+bot = Bot(BOT_TOKEN)
+dp = Dispatcher()
+
 async def main():
     logging.basicConfig(level=logging.INFO)
     
     # 1. Запускаем веб-сервер для Render и UptimeRobot
     await start_web_server()  
-    bot = Bot(BOT_TOKEN)
-    dp = Dispatcher()
     dp.include_router(rep.router)          # группа: +реп/-реп
     dp.include_router(info.router)         # группа: /и
     dp.include_router(deeplink.router)     # личка: /start с payload
