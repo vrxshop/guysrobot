@@ -98,7 +98,7 @@ async def xrocket_webhook(request):
         invoice = data["data"]["invoice"]
         if invoice.get("status") == "paid":
             invoice_id = str(invoice["id"])
-            user_id = int(invoice["callback"]["payload"])  # мы передавали user_id в payload
+            user_id = int(invoice["callback"]["payload"]["user_id"])  # мы передавали user_id в payload
 
             # Проверка, не обработан ли уже
             res = supabase.table("invoices").select("status, amount_to_credit").eq("invoice_id", invoice_id).execute()
