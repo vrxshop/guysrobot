@@ -448,13 +448,19 @@ async def cb_topup_custom(cb: CallbackQuery, state: FSMContext):
 # --- ВЫВОД СРЕДСТВ ---
 
 # 1. Запуск процесса вывода
-@router.callback_query(F.data == "withdraw_start")
+@router.callback_query(F.data.startswith("withdraw_method:"))
 async def start_withdraw(cb: CallbackQuery, state: FSMContext):
-    # Убедись, что класс Withdraw объявлен в начале файла
+    method = cb.data.split(":")[1]
+    method_name = "CryptoPay" if method == "cryptobot" else "xRocket"
+    
+    await state.update_data(withdraw_method=method_name)
     await state.set_state(Withdraw.waiting_amount)
+    
     await cb.message.edit_text(
         "💸 <b>ВЫВОД СРЕДСТВ</b>\n\n"
-        "Введите сумму в USDT, которую хотите вывести:",
+        "Введите сумму в USDT, которую хотите вывести:\n"
+        "Пример: 12 или 12.50\n"
+        "Доступный диапазон: 1 – 500000 USDT",
         parse_mode="HTML"
     )
     await cb.answer()
@@ -464,9 +470,11 @@ async def start_withdraw(cb: CallbackQuery, state: FSMContext):
 async def process_withdraw_amount(message: Message, state: FSMContext):
     try:
         amount = float(message.text.strip())
-        if amount <= 0: raise ValueError
+        # Проверка диапазона
+        if amount < 1 or amount > 500000:
+            raise ValueError
     except ValueError:
-        await message.reply("❌ Пожалуйста, введите корректное число больше нуля.")
+        await message.reply("❌ Введите корректную сумму в диапазоне от 1 до 500000 USDT.")
         return
     
     user_id = message.from_user.id
