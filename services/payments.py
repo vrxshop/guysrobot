@@ -43,7 +43,7 @@ async def create_xrocket_invoice(amount_usdt: float, user_id: int):
         "description": f"Пополнение баланса (ID: {user_id})",
         "expiresIn": 900000,
         "callback": {
-            "payload": str(user_id)  # xRocket вернёт это в вебхуке
+            "payload": {"user_id": user_id}  # xRocket вернёт это в вебхуке
         }
     }   
     
