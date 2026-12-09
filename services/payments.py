@@ -46,7 +46,7 @@ async def create_xrocket_invoice(amount_usdt: float, user_id: int):
     
     async with aiohttp.ClientSession() as session:
         async with session.post(url, json=payload, headers=headers) as resp:
-            if resp.status != 200:
+            if resp.status not in (200, 201):
                 error_text = await resp.text()
                 raise Exception(f"xRocket API error: {error_text}")
             
