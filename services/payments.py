@@ -41,8 +41,11 @@ async def create_xrocket_invoice(amount_usdt: float, user_id: int):
         "priceAmount": str(invoice_amount),
         "priceCurrency": "USDT",
         "description": f"Пополнение баланса (ID: {user_id})",
-        "expiresIn": 900000  # 15 минут в миллисекундах
-    }
+        "expiresIn": 900000,
+        "callback": {
+            "payload": str(user_id)  # xRocket вернёт это в вебхуке
+        }
+    }   
     
     async with aiohttp.ClientSession() as session:
         async with session.post(url, json=payload, headers=headers) as resp:
