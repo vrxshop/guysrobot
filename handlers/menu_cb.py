@@ -15,6 +15,9 @@ class Withdraw(StatesGroup):
     
 class Topup(StatesGroup):
     waiting_amount = State()
+    
+class AdminWithdraw(StatesGroup):
+    waiting_check = State()
 
 # ==========================================
 # НАСТРОЙКИ ССЫЛОК (МЕНЯЙ ТУТ)
@@ -214,33 +217,25 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     await state.clear()
 
 @router.callback_query(F.data.startswith("approve_wd:"))
-async def admin_approve(cb: CallbackQuery):
+async def admin_approve(cb: CallbackQuery, state: FSMContext):
     if cb.from_user.id != ADMIN_ID:
-        await cb.answer("Нет доступа.", show_alert=True)
+        await cb.answer("У вас нет прав для этого действия.", show_alert=True)
         return
     
     _, user_id, amount = cb.data.split(":")
     user_id = int(user_id)
     amount = float(amount)
     
-    # Здесь ты создаёшь чек вручную (через свой кошелёк / CryptoBot вручную)
-    # и вставляешь ссылку сюда:
-    CHECK_LINK = "https://t.me/CryptoBot?start=XXXXX"  # <-- вставляешь вручную
+    # Сохраняем данные заявки в состояние
+    await state.update_data(target_user_id=user_id, withdraw_amount=amount)
+    await state.set_state(AdminWithdraw.waiting_check)
     
-    # Отправляем пользователю
-    await cb.bot.send_message(
-        user_id,
-        f"✅ Ваша заявка на вывод {amount:.2f} USDT одобрена.\n"
-        f"💳 Получите средства: {CHECK_LINK}"
+    await cb.message.reply(
+        f"📝 Заявка на {amount} USDT для юзера <code>{user_id}</code>.\n\n"
+        f"Отправь мне в чат чек (ссылку или текст), и я перешлю его пользователю.",
+        parse_mode="HTML"
     )
-    
-    # Обновляем статус
-    supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", user_id).eq("amount", amount).eq("status", "pending").execute()
-    
-    await cb.message.edit_text(cb.message.text + "\n\n✅ Чек отправлен.")
-    await cb.answer("Готово")
-    
-# --- ПОПОЛНЕНИЕ ---
+    await cb.answer()
 
 # 1. Выбор валюты
 @router.callback_query(F.data == "topup_choice")
@@ -478,3 +473,39 @@ async def admin_approve(cb: CallbackQuery):
         await cb.answer(f"Ошибка: {e}", show_alert=True)
         
     await cb.answer("Готово")
+    
+@router.message(AdminWithdraw.waiting_check)
+async def process_admin_check(message: Message, state: FSMContext):
+    # Проверка на всякий случай, чтобы не-админ не смог сюда попасть
+    if message.from_user.id != ADMIN_ID:
+        return
+
+    # Достаем данные заявки
+    data = await state.get_data()
+    target_user_id = data.get("target_user_id")
+    amount = data.get("withdraw_amount")
+    
+    # Текст, который ты отправил (ссылка на чек)
+    check_text = message.text or message.caption
+    
+    if not check_text:
+        await message.reply("❌ Отправь текст или ссылку на чек.")
+        return
+
+    try:
+        # Отправляем чек пользователю
+        await message.bot.send_message(
+            target_user_id,
+            f"✅ Ваша заявка на вывод {amount:.2f} USDT одобрена.\n"
+            f"💳 Получите средства: {check_text}"
+        )
+        
+        # Обновляем статус заявки в БД
+        supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", target_user_id).eq("amount", amount).eq("status", "pending").execute()
+        
+        await message.reply("✅ Чек успешно отправлен пользователю!")
+    except Exception as e:
+        await message.reply(f"❌ Ошибка при отправке чека пользователю: {e}")
+        
+    # Очищаем состояние, чтобы следующее сообщение ты мог писать боту просто так
+    await state.clear()
