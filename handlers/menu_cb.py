@@ -126,13 +126,13 @@ async def cb_profile(cb: CallbackQuery):
     user = get_user_row(user_id) or {}
     
     username = f"@{user.get('username')}" if user.get("username") else "Не указан"
-    deposit = float(user.get("deposit", 0))
+    balance = float(user.get("balance", 0))
     
     text = (
         "👤 <b>МОЙ ПРОФИЛЬ</b>\n\n"
         f"🆔 ID: <code>{user_id}</code>\n"
         f"👤 Пользователь: {username}\n"
-        f"💰 Баланс: {deposit:.2f} USDT\n"
+        f"💰 Баланс: {balance:.2f} USDT\n"
         "⭐️ Подписка: не активна\n\n\n"
         "Здесь можно управлять аккаунтом, балансом и сделками."
     )
@@ -155,12 +155,12 @@ async def cb_wallet(cb: CallbackQuery):
     from utils import get_user_row
     user = get_user_row(user_id) or {}
     
-    deposit = float(user.get("deposit", 0))
+    balance = float(user.get("balance", 0))
     
     # Используем HTML тег <blockquote> для цитаты
     text = (
         "💼 <b>КОШЕЛЁК BSG</b>\n\n"
-        f"💰 Баланс: {deposit:.2f} USDT\n"
+        f"💰 Баланс: {balance:.2f} USDT\n"
         "➕ Пополнено: 0 USDT\n"
         "➖ Выведено: 0 USDT\n\n"
         "<blockquote>Пополняйте баланс через доступные способы и "
