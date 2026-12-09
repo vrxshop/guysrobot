@@ -229,6 +229,49 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     data = await state.get_data()
     method_name = data.get("withdraw_method", "Неизвестно")
     
+@router.message(AdminWithdraw.waiting_check)
+async def process_admin_check(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID: 
+        return
+    
+    data = await state.get_data()
+    req_number = data.get("req_number")
+    
+    if not req_number:
+        await message.reply("❌ Ошибка: номер заявки не найден. Нажми кнопку «✅ Подтвердить» на сообщении с заявкой заново.")
+        await state.clear()
+        return
+    
+    check_text = message.text
+    if not check_text: 
+        return
+    
+    try:
+        # Достаем инфу о заявке
+        res = supabase.table("withdrawals").select("user_id, amount").eq("request_number", req_number).execute()
+        if not res.data: 
+            await message.reply("❌ Заявка не найдена в базе.")
+            await state.clear()
+            return
+            
+        user_id = res.data[0]["user_id"]
+        amount = res.data[0]["amount"]
+        
+        # Отправляем чек юзеру
+        await message.bot.send_message(
+            user_id, 
+            f"✅ Ваша заявка на вывод #{req_number} ({amount} USDT) одобрена.\n"
+            f"💳 Получите средства: {check_text}"
+        )
+        
+        # Обновляем статус
+        supabase.table("withdrawals").update({"status": "approved"}).eq("request_number", req_number).execute()
+        await message.reply("✅ Чек отправлен!")
+    except Exception as e:
+        await message.reply(f"❌ Ошибка базы данных: {e}")
+    
+    await state.clear()
+    
     user_id = message.from_user.id
     username = message.from_user.username or "нет_юза"
     
