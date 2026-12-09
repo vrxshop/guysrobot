@@ -1,0 +1,6 @@
+aiogram>=3.0
+supabase
+python-dotenv
+aiohttp
+cryptopay-python-sdk
+aiorocket2
