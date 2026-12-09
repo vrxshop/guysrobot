@@ -12,6 +12,9 @@ router = Router()
 
 class Withdraw(StatesGroup):
     waiting_amount = State()
+    
+class Topup(StatesGroup):
+    waiting_amount = State()
 
 # ==========================================
 # НАСТРОЙКИ ССЫЛОК (МЕНЯЙ ТУТ)
@@ -321,6 +324,72 @@ async def cb_topup_amount(cb: CallbackQuery):
         # Если токен неверный или произошла ошибка, бот покажет ее тут
         await cb.message.edit_text(f"❌ Ошибка при создании счета: {e}\nПопробуйте позже.")
         
+    await cb.answer()
+    
+@router.message(Topup.waiting_amount)
+async def process_custom_amount(message: Message, state: FSMContext):
+    try:
+        amount = float(message.text.strip())
+        if amount < 1 or amount > 500000:
+            raise ValueError
+    except ValueError:
+        await message.reply("❌ Пожалуйста, введите корректное число от 1 до 500000.")
+        return
+
+    # Достаем способ пополнения, который сохранили на предыдущем шаге
+    data = await state.get_data()
+    method = data.get("method", "cryptobot")
+    user_id = message.from_user.id
+    
+    status_msg = await message.reply("⏳ Создаем счет...")
+    
+    try:
+        if method == "cryptobot":
+            pay_url, inv_id, total_amount = await create_cryptobot_invoice(amount, user_id)
+            method_name = "CryptoPay"
+        else:
+            pay_url, inv_id, total_amount = await create_xrocket_invoice(amount, user_id)
+            method_name = "xRocket"
+            
+        text = (
+            "➕ Пополнение\n\n"
+            "🧾 <b>Счёт создан</b>\n\n"
+            f"Способ: {method_name}\n"
+            f"🎯 Зачислим на баланс: {amount:.2f} USDT\n"
+            f"💳 К оплате (с комиссией 4%): {total_amount:.2f} USDT\n"
+            f"🧾 ID: <code>{inv_id}</code>\n\n"
+            "Нажмите «Оплатить». Автопроверка будет идти 15 минут."
+        )
+        
+        kb = InlineKeyboardBuilder()
+        kb.row(InlineKeyboardButton(text="💳 Оплатить", url=pay_url))
+        kb.row(InlineKeyboardButton(text="⬇️ В кошелек", callback_data="menu_wallet"))
+        
+        await status_msg.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+    except Exception as e:
+        await status_msg.edit_text(f"❌ Ошибка при создании счета: {e}")
+        
+    await state.clear()
+    
+@router.callback_query(F.data.startswith("topup_custom:"))
+async def cb_topup_custom(cb: CallbackQuery, state: FSMContext):
+    method = cb.data.split(":")[1]
+    
+    # Запоминаем в состоянии (FSM), через какой способ пополняем
+    await state.update_data(method=method)
+    await state.set_state(Topup.waiting_amount)
+    
+    method_name = "CryptoPay" if method == "cryptobot" else "xRocket"
+    
+    text = (
+        "➕ <b>Пополнение</b>\n\n"
+        f"Способ: {method_name}\n"
+        "✍️ Введите сумму пополнения в USDT\n\n"
+        "Допустимо: 1 – 500000 USDT\n"
+        "Пример: 12 или 12.50\n\n"
+        "Отправьте сообщение с суммой."
+    )
+    await cb.message.edit_text(text, parse_mode="HTML")
     await cb.answer()
 
 # --- ВЫВОД СРЕДСТВ ---
