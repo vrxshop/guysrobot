@@ -4,6 +4,10 @@ import logging
 from crypto_pay_api import verify_webhook_signature
 from db import supabase
 from config import CRYPTOBOT_TOKEN
+import hmac
+import hashlib
+import time
+from config import XROCKET_WEBHOOK_SECRET
 
 # 1. Обработчик пингов от UptimeRobot
 async def handle(request):
@@ -62,12 +66,63 @@ async def cryptobot_webhook(request):
     # Всегда возвращаем 200 OK, чтобы платёжка не спамила повторными запросами
     return web.Response(text="ok")
 
+async def xrocket_webhook(request):
+    raw_body = await request.read()
+    signature = request.headers.get("Signature")
+    version = request.headers.get("Signature-Version")
+    timestamp = request.headers.get("Signature-Timestamp")
+
+    # 1. Проверка обязательных заголовков
+    if not signature or version != "v1" or not timestamp:
+        return web.Response(status=401, text="missing headers")
+
+    # 2. Защита от replay-атак (окно 5 минут)
+    if abs(time.time() * 1000 - int(timestamp)) > 5 * 60 * 1000:
+        return web.Response(status=401, text="stale timestamp")
+
+    # 3. Вычисление подписи
+    signed_string = f"{timestamp}.".encode() + raw_body
+    expected = hmac.new(
+        XROCKET_WEBHOOK_SECRET.encode(),
+        signed_string,
+        hashlib.sha256
+    ).hexdigest()
+
+    # 4. Сравнение (constant-time)
+    if not hmac.compare_digest(expected, signature):
+        return web.Response(status=401, text="invalid signature")
+
+    # 5. Обработка события
+    data = await request.json()
+    if data.get("type") == "invoice" and data.get("data", {}).get("event") == "invoice_status_changed":
+        invoice = data["data"]["invoice"]
+        if invoice.get("status") == "paid":
+            invoice_id = str(invoice["id"])
+            user_id = int(invoice["callback"]["payload"])  # мы передавали user_id в payload
+
+            # Проверка, не обработан ли уже
+            res = supabase.table("invoices").select("status, amount_to_credit").eq("invoice_id", invoice_id).execute()
+            if res.data and res.data[0]["status"] != "paid":
+                amount = float(res.data[0]["amount_to_credit"])
+                supabase.rpc("add_balance", {"p_user_id": user_id, "p_amount": amount}).execute()
+                supabase.table("invoices").update({"status": "paid"}).eq("invoice_id", invoice_id).execute()
+
+                # Уведомление пользователю
+                from main import bot
+                try:
+                    await bot.send_message(user_id, f"✅ Счет оплачен, средства зачислены на ваш баланс! +{amount:.2f} USDT")
+                except Exception:
+                    pass
+
+    return web.Response(text="ok")
+
 # 3. Запуск сервера
 async def start_web_server():
     app = web.Application()
     app.router.add_get("/", handle)
     # ДОБАВЛЯЕМ МАРШРУТ ДЛЯ ВЕБХУКА:
     app.router.add_post("/cryptobot/webhook", cryptobot_webhook) 
+    app.router.add_post("/xrocket/webhook", xrocket_webhook)
     
     runner = web.AppRunner(app)
     await runner.setup()
