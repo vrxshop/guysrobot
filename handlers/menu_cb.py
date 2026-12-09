@@ -260,19 +260,14 @@ async def admin_approve(cb: CallbackQuery, state: FSMContext):
         await cb.answer("У вас нет прав для этого действия.", show_alert=True)
         return
     
-    _, user_id, amount = cb.data.split(":")
-    user_id = int(user_id)
-    amount = float(amount)
+    # Достаем номер заявки из кнопки
+    req_number = int(cb.data.split(":")[1])
     
-    # Сохраняем данные заявки в состояние
-    await state.update_data(target_user_id=user_id, withdraw_amount=amount)
+    # Сохраняем в состояние и ждем чек
+    await state.update_data(req_number=req_number)
     await state.set_state(AdminWithdraw.waiting_check)
     
-    await cb.message.reply(
-        f"📝 Заявка на {amount} USDT для юзера <code>{user_id}</code>.\n\n"
-        f"Отправь мне в чат чек (ссылку или текст), и я перешлю его пользователю.",
-        parse_mode="HTML"
-    )
+    await cb.message.reply(f"📝 Отправь мне в чат чек (ссылку или текст) для заявки #{req_number}.")
     await cb.answer()
 
 # 1. Выбор валюты
