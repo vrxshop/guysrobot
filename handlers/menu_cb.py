@@ -218,9 +218,11 @@ async def start_withdraw(cb: CallbackQuery, state: FSMContext):
 async def process_withdraw_amount(message: Message, state: FSMContext):
     try:
         amount = float(message.text.strip())
-        if amount <= 0: raise ValueError
+        # Проверка диапазона: не меньше 1 и не больше 500000
+        if amount < 1 or amount > 500000:
+            raise ValueError
     except ValueError:
-        await message.reply("❌ Пожалуйста, введите корректное число больше нуля.")
+        await message.reply("❌ Введите корректную сумму в диапазоне от 1 до 500000 USDT.")
         return
     
     # Достаем способ вывода из FSM
