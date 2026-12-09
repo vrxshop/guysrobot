@@ -33,7 +33,7 @@ async def create_xrocket_invoice(amount_usdt: float, user_id: int):
     
     url = "https://pay.api.xrocket.exchange/api/v1/invoices"
     headers = {
-        "Authorization": f"Bearer {XROCKET_KEY}",  # <-- правильный заголовок
+        "Authorization": f"Bearer {XROCKET_KEY}",
         "Content-Type": "application/json",
         "Accept": "application/json"
     }
@@ -43,9 +43,30 @@ async def create_xrocket_invoice(amount_usdt: float, user_id: int):
         "description": f"Пополнение баланса (ID: {user_id})",
         "expiresIn": 900000,
         "callback": {
-            "payload": {"user_id": user_id}  # xRocket вернёт это в вебхуке
+            "payload": {"user_id": user_id}
         }
-    }   
+    }
+    
+    async with aiohttp.ClientSession() as session:
+        async with session.post(url, json=payload, headers=headers) as resp:
+            # xRocket возвращает 200 или 201 при успехе
+            if resp.status not in (200, 201):
+                error_text = await resp.text()
+                raise Exception(f"xRocket API error: {error_text}")
+            
+            data = await resp.json()
+            pay_url = data["links"]["telegramBotLink"]
+            invoice_id = data["id"]
+            
+            # СОХРАНЯЕМ В БД, чтобы вебхук знал, сколько начислить
+            supabase.table("invoices").insert({
+                "invoice_id": str(invoice_id),
+                "user_id": user_id,
+                "amount_to_credit": amount_usdt,
+                "status": "pending"
+            }).execute()
+            
+            return pay_url, invoice_id, invoice_amount
     
     async with aiohttp.ClientSession() as session:
         async with session.post(url, json=payload, headers=headers) as resp:
