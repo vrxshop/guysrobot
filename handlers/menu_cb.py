@@ -69,7 +69,7 @@ def get_wallet_kb():
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="➕ Пополнить", callback_data="topup_choice"),
-        InlineKeyboardButton(text="💼 Вывести", callback_data="withdraw_start")
+        InlineKeyboardButton(text="💼 Вывести", callback_data="withdraw_choice")
     )
     builder.row(InlineKeyboardButton(text="🧾 Активные чеки", callback_data="noop"))
     builder.row(
@@ -80,6 +80,22 @@ def get_wallet_kb():
 
 
 # --- ОБРАБОТЧИКИ ---
+
+@router.callback_query(F.data == "withdraw_choice")
+async def cb_withdraw_choice(cb: CallbackQuery):
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(text="💵 CryptoPay", callback_data="withdraw_method:cryptobot"),
+        InlineKeyboardButton(text="💵 xRocket", callback_data="withdraw_method:xrocket")
+    )
+    kb.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_wallet"))
+    
+    await cb.message.edit_text(
+        "💸 <b>ВЫВОД СРЕДСТВ</b>\n\nВыберите удобный способ вывода.",
+        reply_markup=kb.as_markup(),
+        parse_mode="HTML"
+    )
+    await cb.answer()
 
 @router.callback_query(F.data == "menu_back")
 async def cb_back(cb: CallbackQuery):
@@ -180,10 +196,22 @@ async def cb_wallet(cb: CallbackQuery):
 async def cb_noop(cb: CallbackQuery):
     await cb.answer("В разработке...", show_alert=True)
     
-@router.callback_query(F.data == "menu_withdraw")
+# 1. Ловим выбор метода и спрашиваем сумму
+@router.callback_query(F.data.startswith("withdraw_method:"))
 async def start_withdraw(cb: CallbackQuery, state: FSMContext):
+    method = cb.data.split(":")[1] # "cryptobot" или "xrocket"
+    method_name = "CryptoPay" if method == "cryptobot" else "xRocket"
+    
+    # Сохраняем метод в FSM
+    await state.update_data(withdraw_method=method_name)
     await state.set_state(Withdraw.waiting_amount)
-    await cb.message.edit_text("💸 Введите сумму для вывода (USDT):")
+    
+    await cb.message.edit_text(
+        "💸 <b>ВЫВОД СРЕДСТВ</b>\n\n"
+        "Введите сумму в USDT, которую хотите вывести:\n"
+        "Пример: 12 или 12.50",
+        parse_mode="HTML"
+    )
     await cb.answer()
 
 @router.message(Withdraw.waiting_amount)
@@ -194,6 +222,10 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     except ValueError:
         await message.reply("❌ Пожалуйста, введите корректное число больше нуля.")
         return
+    
+    # Достаем способ вывода из FSM
+    data = await state.get_data()
+    method_name = data.get("withdraw_method", "Неизвестно")
     
     user_id = message.from_user.id
     username = message.from_user.username or "нет_юза"
@@ -209,32 +241,24 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     # Замораживаем баланс
     supabase.table("users").update({"balance": current_balance - amount}).eq("user_id", user_id).execute()
     
-    # СОЗДАЕМ ЗАЯВКУ
+    # Создаем заявку
     try:
         res = supabase.table("withdrawals").insert({
             "user_id": user_id,
             "amount": amount,
             "username": username,
             "status": "pending"
+            # Если у тебя в БД есть колонка для метода вывода, добавь сюда "method": method_name
         }).execute()
         
-        # Достаем номер заявки из ответа базы
         req_number = res.data[0]["request_number"]
         
     except Exception as e:
-        # Если что-то пошло не так, возвращаем баланс обратно
         supabase.table("users").update({"balance": current_balance}).eq("user_id", user_id).execute()
         await message.reply(f"❌ Ошибка базы данных: {e}")
         await state.clear()
         return
     
-    # Проверка, что номер точно есть
-    if not req_number:
-        await message.reply("❌ Ошибка: номер заявки не сгенерировался.")
-        await state.clear()
-        return
-
-    # Показываем номер юзеру
     await message.reply(f"✅ Заявка на вывод #{req_number} создана на сумму {amount:.2f} USDT.\nСредства заморожены до подтверждения.")
     
     # Отправляем заявку админу
@@ -247,7 +271,8 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
         ADMIN_ID,
         f"📤 <b>Новая заявка на вывод #{req_number}</b>\n"
         f"👤 Юзер: @{username} (<code>{user_id}</code>)\n"
-        f"💰 Сумма: {amount:.2f} USDT",
+        f"💰 Сумма: {amount:.2f} USDT\n"
+        f"📊 Способ: {method_name}",
         reply_markup=kb,
         parse_mode="HTML"
     )
