@@ -3,6 +3,7 @@ from config import CRYPTOBOT_TOKEN, XROCKET_KEY
 from crypto_pay_api import CryptoPayAsync, CryptoPayConfig
 from aiorocket2 import xRocketClient
 from db import supabase
+import aiohttp
 
 async def create_cryptobot_invoice(amount_usdt: float, user_id: int):
     cfg = CryptoPayConfig(token=CRYPTOBOT_TOKEN)
@@ -28,15 +29,28 @@ async def create_cryptobot_invoice(amount_usdt: float, user_id: int):
         return invoice["pay_url"], invoice["invoice_id"], invoice_amount
 
 async def create_xrocket_invoice(amount_usdt: float, user_id: int):
-    client = xRocketClient(api_key=XROCKET_KEY)
     invoice_amount = round(amount_usdt * 1.04, 2)
     
-    # xRocket API
-    invoice = await client.create_invoice(
-        amount=invoice_amount,
-        min_payment=0,
-        num_payments=1,
-        currency="USDT",
-        description=f"Пополнение баланса (ID: {user_id})"
-    )
-    return invoice.link, invoice.id, invoice_amount
+    url = "https://pay.api.xrocket.exchange/api/v1/invoices"
+    headers = {
+        "Authorization": f"Bearer {XROCKET_KEY}",  # <-- правильный заголовок
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    }
+    payload = {
+        "priceAmount": str(invoice_amount),
+        "priceCurrency": "USDT",
+        "description": f"Пополнение баланса (ID: {user_id})",
+        "expiresIn": 900000  # 15 минут в миллисекундах
+    }
+    
+    async with aiohttp.ClientSession() as session:
+        async with session.post(url, json=payload, headers=headers) as resp:
+            if resp.status != 200:
+                error_text = await resp.text()
+                raise Exception(f"xRocket API error: {error_text}")
+            
+            data = await resp.json()
+            pay_url = data["links"]["telegramBotLink"]  # или data["links"]["webLink"]
+            invoice_id = data["id"]
+            return pay_url, invoice_id, invoice_amount
