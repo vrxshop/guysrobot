@@ -15,7 +15,11 @@ async def cryptobot_webhook(request):
     signature = request.headers.get("crypto-pay-api-signature")
 
     # Проверка подписи
-    if not verify_webhook_signature(CRYPTOBOT_TOKEN, raw_body, signature):
+    if not verify_webhook_signature(
+    token=CRYPTOBOT_TOKEN,
+    raw_body=raw_body,
+    signature_header=signature
+    ):
         return web.Response(status=403, text="Invalid signature")
 
     data = await request.json()
