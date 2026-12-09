@@ -198,56 +198,60 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     user_id = message.from_user.id
     username = message.from_user.username or "нет_юза"
     
-    # 1. ПОЛУЧАЕМ АКТУАЛЬНЫЙ БАЛАНС ПОЛЬЗОВАТЕЛЯ
-    from utils import get_user_row  # Импортируем функцию получения юзера
+    from utils import get_user_row
     user = get_user_row(user_id) or {}
     current_balance = float(user.get("balance", 0))
     
-    # 2. ПРОВЕРЯЕМ, ХВАТАЕТ ЛИ ДЕНЕГ
     if amount > current_balance:
         await message.reply(f"❌ Недостаточно средств. Ваш баланс: {current_balance:.2f} USDT.")
         return
     
-    # 3. СПИСЫВАЕМ БАЛАНС СРАЗУ (Заморозка)
-    supabase.table("users").update({
-        "balance": current_balance - amount
-    }).eq("user_id", user_id).execute()
+    # Замораживаем баланс
+    supabase.table("users").update({"balance": current_balance - amount}).eq("user_id", user_id).execute()
     
-    # 4. СОЗДАЕМ ЗАЯВКУ
+    # СОЗДАЕМ ЗАЯВКУ
     try:
-        supabase.table("withdrawals").insert({
+        res = supabase.table("withdrawals").insert({
             "user_id": user_id,
             "amount": amount,
+            "username": username,
             "status": "pending"
         }).execute()
+        
+        # Достаем номер заявки из ответа базы
+        req_number = res.data[0]["request_number"]
+        
     except Exception as e:
-        # Если база упала, возвращаем деньги обратно
-        supabase.table("users").update({
-            "balance": current_balance
-        }).eq("user_id", user_id).execute()
+        # Если что-то пошло не так, возвращаем баланс обратно
+        supabase.table("users").update({"balance": current_balance}).eq("user_id", user_id).execute()
         await message.reply(f"❌ Ошибка базы данных: {e}")
         await state.clear()
         return
     
-    # 5. Уведомляем админа
+    # Проверка, что номер точно есть
+    if not req_number:
+        await message.reply("❌ Ошибка: номер заявки не сгенерировался.")
+        await state.clear()
+        return
+
+    # Показываем номер юзеру
+    await message.reply(f"✅ Заявка на вывод #{req_number} создана на сумму {amount:.2f} USDT.\nСредства заморожены до подтверждения.")
+    
+    # Отправляем заявку админу
     kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(
-            text=f"✅ Подтвердить вывод {amount} USDT",
-            callback_data=f"approve_wd:{user_id}:{amount}"
-        )
+        InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"approve_wd:{req_number}"),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_wd:{req_number}")
     ]])
     
     await message.bot.send_message(
         ADMIN_ID,
-        f"📤 <b>Новая заявка на вывод</b>\n"
-        f"👤 User: <code>{user_id}</code> (@{username})\n"
-        f"💰 Сумма: {amount:.2f} USDT\n"
-        f"💳 Баланс после заморозки: {current_balance - amount:.2f} USDT",
+        f"📤 <b>Новая заявка на вывод #{req_number}</b>\n"
+        f"👤 Юзер: @{username} (<code>{user_id}</code>)\n"
+        f"💰 Сумма: {amount:.2f} USDT",
         reply_markup=kb,
         parse_mode="HTML"
     )
     
-    await message.reply(f"✅ Заявка на вывод {amount:.2f} USDT создана. Средства заморожены до подтверждения администратором.")
     await state.clear()
 
 @router.callback_query(F.data.startswith("approve_wd:"))
