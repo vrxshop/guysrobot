@@ -59,8 +59,8 @@ def get_deals_kb():
 def get_wallet_kb():
     builder = InlineKeyboardBuilder()
     builder.row(
-        InlineKeyboardButton(text="➕ Пополнить", callback_data="noop"),
-        InlineKeyboardButton(text="💼 Вывести", callback_data="noop")
+        InlineKeyboardButton(text="➕ Пополнить", callback_data="topup_choice"),
+        InlineKeyboardButton(text="💼 Вывести", callback_data="withdraw_start")
     )
     builder.row(InlineKeyboardButton(text="🧾 Активные чеки", callback_data="noop"))
     builder.row(
@@ -235,4 +235,177 @@ async def admin_approve(cb: CallbackQuery):
     supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", user_id).eq("amount", amount).eq("status", "pending").execute()
     
     await cb.message.edit_text(cb.message.text + "\n\n✅ Чек отправлен.")
+    await cb.answer("Готово")
+    
+# --- ПОПОЛНЕНИЕ ---
+
+# 1. Выбор валюты
+@router.callback_query(F.data == "topup_choice")
+async def cb_topup_choice(cb: CallbackQuery):
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(text="💵 CryptoBot", callback_data="topup_method:cryptobot"),
+        InlineKeyboardButton(text="💵 xRocket", callback_data="topup_method:xrocket")
+    )
+    kb.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_wallet"))
+    await cb.message.edit_text(
+        "➕ <b>ПОПОЛНЕНИЕ БАЛАНСА</b>\n\nВыберите удобный способ пополнения.",
+        reply_markup=kb.as_markup(),
+        parse_mode="HTML"
+    )
+    await cb.answer()
+
+# 2. Выбор суммы (после выбора валюты)
+@router.callback_query(F.data.startswith("topup_method:"))
+async def cb_topup_method(cb: CallbackQuery):
+    method = cb.data.split(":")[1]
+    method_name = "CryptoPay" if method == "cryptobot" else "xRocket"
+    
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(text="💵 5 USDT", callback_data=f"topup_amt:{method}:5"),
+        InlineKeyboardButton(text="💵 10 USDT", callback_data=f"topup_amt:{method}:10"),
+        InlineKeyboardButton(text="💵 25 USDT", callback_data=f"topup_amt:{method}:25"),
+    )
+    kb.row(
+        InlineKeyboardButton(text="💵 50 USDT", callback_data=f"topup_amt:{method}:50"),
+        InlineKeyboardButton(text="💵 100 USDT", callback_data=f"topup_amt:{method}:100"),
+    )
+    kb.row(InlineKeyboardButton(text="✍️ Ввести сумму", callback_data=f"topup_custom:{method}"))
+    kb.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_wallet"))
+    
+    await cb.message.edit_text(
+        f"➕ <b>ПОПОЛНЕНИЕ БАЛАНСА</b>\n\n"
+        f"Способ: {method_name}\n"
+        "Выберите сумму в USDT или введите свою.\n"
+        "Доступный диапазон: 1 – 500000 USDT",
+        reply_markup=kb.as_markup(),
+        parse_mode="HTML"
+    )
+    await cb.answer()
+
+# 3. Создание счета на выбранную сумму
+@router.callback_query(F.data.startswith("topup_amt:"))
+async def cb_topup_amount(cb: CallbackQuery):
+    _, method, amount_str = cb.data.split(":")
+    amount = float(amount_str)
+    user_id = cb.from_user.id
+    
+    await cb.message.edit_text("⏳ Создаем счет...")
+    
+    try:
+        if method == "cryptobot":
+            # Убедись, что импорты create_cryptobot_invoice есть в начале файла
+            pay_url, inv_id, total_amount = await create_cryptobot_invoice(amount, user_id)
+            method_name = "CryptoPay"
+        else:
+            pay_url, inv_id, total_amount = await create_xrocket_invoice(amount, user_id)
+            method_name = "xRocket"
+            
+        text = (
+            "➕ Пополнение\n\n"
+            "🧾 <b>Счёт создан</b>\n\n"
+            f"Способ: {method_name}\n"
+            f"🎯 Зачислим на баланс: {amount:.2f} USDT\n"
+            f"💳 К оплате (с комиссией 4%): {total_amount:.2f} USDT\n"
+            f"🧾 ID: <code>{inv_id}</code>\n\n"
+            "Нажмите «Оплатить». Автопроверка будет идти 15 минут."
+        )
+        
+        kb = InlineKeyboardBuilder()
+        kb.row(InlineKeyboardButton(text="💳 Оплатить", url=pay_url))
+        kb.row(InlineKeyboardButton(text="⬇️ В кошелек", callback_data="menu_wallet"))
+        
+        await cb.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+    except Exception as e:
+        # Если токен неверный или произошла ошибка, бот покажет ее тут
+        await cb.message.edit_text(f"❌ Ошибка при создании счета: {e}\nПопробуйте позже.")
+        
+    await cb.answer()
+
+# --- ВЫВОД СРЕДСТВ ---
+
+# 1. Запуск процесса вывода
+@router.callback_query(F.data == "withdraw_start")
+async def start_withdraw(cb: CallbackQuery, state: FSMContext):
+    # Убедись, что класс Withdraw объявлен в начале файла
+    await state.set_state(Withdraw.waiting_amount)
+    await cb.message.edit_text(
+        "💸 <b>ВЫВОД СРЕДСТВ</b>\n\n"
+        "Введите сумму в USDT, которую хотите вывести:",
+        parse_mode="HTML"
+    )
+    await cb.answer()
+
+# 2. Прием суммы и отправка заявки админу
+@router.message(Withdraw.waiting_amount)
+async def process_withdraw_amount(message: Message, state: FSMContext):
+    try:
+        amount = float(message.text.strip())
+        if amount <= 0: raise ValueError
+    except ValueError:
+        await message.reply("❌ Пожалуйста, введите корректное число больше нуля.")
+        return
+    
+    user_id = message.from_user.id
+    username = message.from_user.username or "нет_юза"
+    
+    # Создаём заявку в БД
+    try:
+        supabase.table("withdrawals").insert({
+            "user_id": user_id,
+            "amount": amount,
+            "status": "pending"
+        }).execute()
+    except Exception as e:
+        await message.reply(f"❌ Ошибка базы данных: {e}")
+        await state.clear()
+        return
+    
+    # Уведомляем админа (тебя)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text=f"✅ Подтвердить вывод {amount} USDT",
+            callback_data=f"approve_wd:{user_id}:{amount}"
+        )
+    ]])
+    
+    await message.bot.send_message(
+        ADMIN_ID,
+        f"📤 <b>Новая заявка на вывод</b>\n"
+        f"👤 User: <code>{user_id}</code> (@{username})\n"
+        f"💰 Сумма: {amount:.2f} USDT",
+        reply_markup=kb,
+        parse_mode="HTML"
+    )
+    
+    await message.reply("✅ Заявка на вывод создана. Ожидайте подтверждения от администратора.")
+    await state.clear()
+
+# 3. Обработчик кнопки подтверждения от админа
+@router.callback_query(F.data.startswith("approve_wd:"))
+async def admin_approve(cb: CallbackQuery):
+    if cb.from_user.id != ADMIN_ID:
+        await cb.answer("У вас нет прав для этого действия.", show_alert=True)
+        return
+    
+    _, user_id, amount = cb.data.split(":")
+    user_id = int(user_id)
+    amount = float(amount)
+    
+    # Тут ты вручную создаешь чек (например, в боте CryptoBot) и вставляешь ссылку сюда
+    CHECK_LINK = "https://t.me/CryptoBot?start=XXXXX"  # <-- Сюда вставляешь реальную ссылку на чек
+    
+    try:
+        await cb.bot.send_message(
+            user_id,
+            f"✅ Ваша заявка на вывод {amount:.2f} USDT одобрена.\n"
+            f"💳 Получите средства: {CHECK_LINK}"
+        )
+        # Обновляем статус в БД
+        supabase.table("withdrawals").update({"status": "approved"}).eq("user_id", user_id).eq("amount", amount).eq("status", "pending").execute()
+        await cb.message.edit_text(cb.message.text + "\n\n✅ Чек отправлен.")
+    except Exception as e:
+        await cb.answer(f"Ошибка: {e}", show_alert=True)
+        
     await cb.answer("Готово")
