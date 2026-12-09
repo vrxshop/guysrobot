@@ -13,3 +13,4 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 # Добавь эти строки, если еще нет
 CRYPTOBOT_TOKEN = os.getenv("CRYPTOBOT_TOKEN")
 XROCKET_KEY = os.getenv("XROCKET_KEY")
+XROCKET_WEBHOOK_SECRET = os.getenv("XROCKET_WEBHOOK_SECRET")
