@@ -6,6 +6,7 @@ from config import BOT_TOKEN
 from keep_alive import start_web_server
 from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb
 from handlers import deals
+from handlers import admin_panel
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
@@ -21,8 +22,9 @@ async def main():
     dp.include_router(rep_list_cb.router)  # личка: callback-кнопки
     dp.include_router(start.router)        # личка: обычный /start
     dp.include_router(menu_cb.router)    
-    dp.include_router(broadcast.router) 
-    dp.include_router(deals.router)    # личка: /broadcast
+    dp.include_router(broadcast.router)    # личка: /broadcast
+    dp.include_router(deals.router)
+    dp.include_router(admin_panel.router)    
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
