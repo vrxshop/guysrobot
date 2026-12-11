@@ -16,10 +16,6 @@ class Withdraw(StatesGroup):
     
 class Topup(StatesGroup):
     waiting_amount = State()
-    
-class AdminWithdraw(StatesGroup):
-    waiting_check = State()
-    waiting_reject_reason = State()
 
 # ================= НАСТРОЙКИ ССЫЛОК =================
 URL_TERMS = "https://google.com"
@@ -129,8 +125,88 @@ async def cb_profile(cb: CallbackQuery):
 
 @router.callback_query(F.data == "menu_deals")
 async def cb_deals(cb: CallbackQuery):
-    text = "📁 <b>Мои сделки</b>\n\nПока что у вас нет сделок.\nСоздайте первую сделку в меню — и она появится здесь."
-    await cb.message.edit_text(text=text, reply_markup=get_deals_kb(), parse_mode="HTML")
+    user_id = cb.from_user.id
+    # Ищем сделки, где юзер создатель или партнер
+    res = supabase.table("deals").select("*").or_(f"creator_id.eq.{user_id},partner_id.eq.{user_id}").order("created_at", desc=True).limit(10).execute()
+    
+    if not res.data:
+        kb = InlineKeyboardBuilder()
+        kb.row(InlineKeyboardButton(text="👤 В профиль", callback_data="menu_profile"))
+        await cb.message.edit_text("📁 <b>Мои сделки</b>\n\nПока что у вас нет сделок.", reply_markup=kb.as_markup(), parse_mode="HTML")
+        return
+    
+    kb = InlineKeyboardBuilder()
+    for deal in res.data:
+        status_emoji = "⚪"
+        if deal["status"] == "completed": status_emoji = "🟢"
+        elif deal["status"] == "cancelled": status_emoji = "🔴"
+        elif deal["status"] == "dispute": status_emoji = "⚖️"
+        
+        kb.row(InlineKeyboardButton(
+            text=f"{deal['deal_code'][:8]}... • {deal['amount']} USDT {status_emoji}",
+            callback_data=f"my_deal:{deal['deal_code']}"
+        ))
+    kb.row(InlineKeyboardButton(text="👤 В профиль", callback_data="menu_profile"))
+    
+    await cb.message.edit_text("📁 <b>Мои сделки</b>\n\nВыберите сделку из списка:", reply_markup=kb.as_markup(), parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("my_deal:"))
+async def cb_my_deal_view(cb: CallbackQuery):
+    deal_code = cb.data.split(":")[1]
+    user_id = cb.from_user.id
+    
+    res = supabase.table("deals").select("*").eq("deal_code", deal_code).execute()
+    if not res.data: return
+    deal = res.data[0]
+    
+    # Получаем юзернеймы
+    buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
+    seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
+    
+    from utils import get_user_row
+    buyer = get_user_row(buyer_id) or {}
+    seller = get_user_row(seller_id) if seller_id else {}
+    
+    buyer_name = f"@{buyer.get('username')}" if buyer.get("username") else f"ID {buyer_id}"
+    seller_name = (f"@{seller.get('username')}" if seller.get("username") else f"ID {seller_id}") if seller_id else "—"
+    
+    # Определяем статус на русском
+    status_text = "Истекала"
+    if deal["status"] == "completed": status_text = "Завершена"
+    elif deal["status"] == "cancelled": status_text = "Отменена"
+    elif deal["status"] == "dispute": status_text = "Арбитраж"
+    elif deal["status"] == "resolved_buyer":
+        status_text = "Вы выиграли" if user_id == buyer_id else "Вы проиграли"
+    elif deal["status"] == "resolved_seller":
+        status_text = "Вы выиграли" if user_id == seller_id else "Вы проиграли"
+    elif deal["status"] == "resolved_split":
+        status_text = "Завершена (50/50)"
+    elif deal["status"] == "waiting_partner" or deal["status"] == "waiting_payment":
+        status_text = "Истекала"
+        
+    # Склоняем статус для отображения
+    display_status = status_text
+    if status_text == "Завершена": display_status = "Завершена — условия выполнены"
+    if status_text == "Истекала": display_status = "Истекла"
+    
+    text = (
+        f"📄 Сделка <code>{deal_code}</code>\n"
+        f"📌 Статус: <b>{display_status}</b>\n\n"
+        f"📋 <b>Карточка сделки:</b>\n\n"
+        f"👤 Покупатель: {buyer_name}\n"
+        f"👤 Продавец: {seller_name}\n"
+        f"💰 Сумма: {deal['amount']:.2f} USDT\n"
+        f"⚖️ Комиссия: {deal['amount'] * 0.03:.2f} USDT\n"
+        f"💳 Комиссию платит: {'Покупатель' if deal['commission_percent'] == 100 else ('Продавец' if deal['commission_percent'] == 0 else f'Покупатель {deal[\"commission_percent\"]}% / Продавец {100 - deal[\"commission_percent\"]}%')}\n\n"
+        f"📝 Условия и правила:\n{deal['terms']}"
+    )
+    
+    kb = InlineKeyboardBuilder()
+    kb.row(InlineKeyboardButton(text="⬅️ Назад к списку", callback_data="menu_deals"))
+    kb.row(InlineKeyboardButton(text="👤 В профиль", callback_data="menu_profile"))
+    
+    await cb.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
     await cb.answer()
 
 @router.callback_query(F.data == "menu_wallet")
@@ -332,6 +408,7 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
             "user_id": user_id,
             "amount": amount,
             "username": username,
+            "method": method_name,
             "status": "pending"
         }).execute()
         req_number = res.data[0]["request_number"]
@@ -360,16 +437,6 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
     await state.clear()
 
 # ================= АДМИН: ПОДТВЕРЖДЕНИЕ =================
-@router.callback_query(F.data.startswith("approve_wd:"))
-async def admin_approve(cb: CallbackQuery, state: FSMContext):
-    if cb.from_user.id != ADMIN_ID:
-        await cb.answer("У вас нет прав.", show_alert=True)
-        return
-    req_number = int(cb.data.split(":")[1])
-    await state.update_data(req_number=req_number)
-    await state.set_state(AdminWithdraw.waiting_check)
-    await cb.message.reply(f"📝 Отправь мне в чат чек (ссылку или текст) для заявки #{req_number}.")
-    await cb.answer()
 
 @router.message(AdminWithdraw.waiting_check)
 async def process_admin_check(message: Message, state: FSMContext):
@@ -402,16 +469,6 @@ async def process_admin_check(message: Message, state: FSMContext):
     await state.clear()
 
 # ================= АДМИН: ОТКЛОНЕНИЕ =================
-@router.callback_query(F.data.startswith("reject_wd:"))
-async def admin_reject(cb: CallbackQuery, state: FSMContext):
-    if cb.from_user.id != ADMIN_ID:
-        await cb.answer("У вас нет прав.", show_alert=True)
-        return
-    req_number = int(cb.data.split(":")[1])
-    await state.update_data(req_number=req_number)
-    await state.set_state(AdminWithdraw.waiting_reject_reason)
-    await cb.message.reply(f"📝 Напиши причину отмены для заявки #{req_number}.")
-    await cb.answer()
 
 @router.message(AdminWithdraw.waiting_reject_reason)
 async def process_reject_reason(message: Message, state: FSMContext):

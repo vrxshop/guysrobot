@@ -1,5 +1,6 @@
 import uuid
 import asyncio
+import math
 from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -424,19 +425,27 @@ async def deal_msg_process(message: Message, state: FSMContext):
 async def deal_dispute(cb: CallbackQuery):
     deal_code = cb.data.split(":")[1]
     
+    # Обновляем статус в БД
     supabase.table("deals").update({"dispute_status": "open", "status": "dispute"}).eq("deal_code", deal_code).execute()
     
     res = supabase.table("deals").select("creator_id, partner_id").eq("deal_code", deal_code).execute()
     deal = res.data[0]
     
+    # Кнопка для связи с арбитром
     kb = InlineKeyboardBuilder()
     kb.row(InlineKeyboardButton(text="💬 Написать сообщение", callback_data=f"deal_arb_msg:{deal_code}"))
     
-    text = "⚖️ <b>АРБИТРАЖ ОТКРЫТ</b>\n\nИнициатор: Покупатель\n\nМодератор или арбитр приглашён в сделку."
+    text = (
+        "⚖️ <b>АРБИТРАЖ ОТКРЫТ</b>\n\n"
+        "Инициатор: Покупатель\n\n"
+        "Модератор или арбитр приглашён в сделку."
+    )
     
+    # Отправляем обеим сторонам
     await cb.bot.send_message(deal["creator_id"], text, reply_markup=kb.as_markup(), parse_mode="HTML")
     await cb.bot.send_message(deal["partner_id"], text, reply_markup=kb.as_markup(), parse_mode="HTML")
     
+    # Уведомляем тебя (Арбитра)
     await cb.bot.send_message(
         ADMIN_ID, 
         f"🚨 <b>НОВЫЙ АРБИТРАЖ!</b>\nСделка: <code>{deal_code}</code>\n\nНажми /arbitrages, чтобы открыть панель.",
@@ -590,8 +599,17 @@ async def arbiter_send_msg_process(message: Message, state: FSMContext):
     if message.from_user.id != ADMIN_ID: return
     data = await state.get_data()
     target_id = data["target_id"]
+    deal_code = data["deal_code"]
     
     text_to_send = f"⚖️ <b>Вам пришло сообщение от арбитража:</b>\n\n{message.text}"
+    
+    # Сохраняем в БД (добавь эту строку, чтобы твое сообщение было в истории)
+    supabase.table("arbiter_messages").insert({
+        "deal_code": deal_code,
+        "sender_id": ADMIN_ID, # Твой ID
+        "message_text": f"[АРБИТР -> {target_id}]: {message.text}",
+        "file_type": "text"
+    }).execute()
     
     try:
         await message.bot.send_message(target_id, text_to_send, parse_mode="HTML")
@@ -646,7 +664,6 @@ async def arbiter_decision_seller(cb: CallbackQuery):
     await cb.message.edit_text("✅ Спор закрыт в пользу Продавца.")
     await cb.answer()
 
-# --- Разделить 50/50 (по 48.5%) ---
 @router.callback_query(F.data.startswith("arb_dec_split:"))
 async def arbiter_decision_split(cb: CallbackQuery):
     if cb.from_user.id != ADMIN_ID: return
@@ -658,8 +675,8 @@ async def arbiter_decision_split(cb: CallbackQuery):
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    # 97% делим на 2 (по 48.5% каждому)
-    half = (deal["amount"] * 0.97) / 2
+    # 97% от суммы сделки, деленное на 2. Округляем ВНИЗ до 2 знаков.
+    half = math.floor((deal["amount"] * 0.97 / 2) * 100) / 100
     
     supabase.rpc("add_balance", {"p_user_id": buyer_id, "p_amount": half}).execute()
     supabase.rpc("add_balance", {"p_user_id": seller_id, "p_amount": half}).execute()
