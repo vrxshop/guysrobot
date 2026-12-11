@@ -182,14 +182,23 @@ async def cb_my_deal_view(cb: CallbackQuery):
         status_text = "Вы выиграли" if user_id == seller_id else "Вы проиграли"
     elif deal["status"] == "resolved_split":
         status_text = "Завершена (50/50)"
-    elif deal["status"] == "waiting_partner" or deal["status"] == "waiting_payment":
-        status_text = "Истекала"
+    elif deal["status"] in ["waiting_partner", "waiting_payment"]:
+        status_text = "Истекла"
         
-    # Склоняем статус для отображения
     display_status = status_text
     if status_text == "Завершена": display_status = "Завершена — условия выполнены"
-    if status_text == "Истекала": display_status = "Истекла"
     
+    # --- БЕЗОПАСНЫЙ РАСЧЕТ ТЕКСТА КОМИССИИ ---
+    comm_percent = deal['commission_percent']
+    if comm_percent == 100:
+        comm_text = "Покупатель"
+    elif comm_percent == 0:
+        comm_text = "Продавец"
+    else:
+        partner_percent = 100 - comm_percent
+        comm_text = f"Покупатель {comm_percent}% / Продавец {partner_percent}%"
+
+    # --- ФОРМИРОВАНИЕ ТЕКСТА ---
     text = (
         f"📄 Сделка <code>{deal_code}</code>\n"
         f"📌 Статус: <b>{display_status}</b>\n\n"
@@ -198,7 +207,7 @@ async def cb_my_deal_view(cb: CallbackQuery):
         f"👤 Продавец: {seller_name}\n"
         f"💰 Сумма: {deal['amount']:.2f} USDT\n"
         f"⚖️ Комиссия: {deal['amount'] * 0.03:.2f} USDT\n"
-        f"💳 Комиссию платит: {'Покупатель' if deal['commission_percent'] == 100 else ('Продавец' if deal['commission_percent'] == 0 else f'Покупатель {deal[\"commission_percent\"]}% / Продавец {100 - deal[\"commission_percent\"]}%')}\n\n"
+        f"💳 Комиссию платит: {comm_text}\n\n"
         f"📝 Условия и правила:\n{deal['terms']}"
     )
     
