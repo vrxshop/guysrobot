@@ -1,7 +1,9 @@
 # utils.py
 import re
+import logging
 from aiogram.types import Message
 from db import supabase
+from OP import REQUIRED_CHATS
 
 REP_PATTERN = re.compile(
     r'^([+-])реп\s+(@\w+|\d+)\s+(.+?)\s+(\d+(?:\.\d+)?)\s*\$?\s*$',
@@ -40,3 +42,15 @@ def get_last_rep(user_id: int) -> dict | None:
            .order("created_at", desc=True)
            .limit(1).execute())
     return res.data[0] if res.data else None
+    
+async def check_all_subscriptions(bot, user_id: int) -> bool:
+    """Возвращает True, если юзер подписан на ВСЕ каналы/группы из OP.py"""
+    for chat in REQUIRED_CHATS:
+        try:
+            member = await bot.get_chat_member(chat_id=chat["id"], user_id=user_id)
+            if member.status not in ["member", "administrator", "creator"]:
+                return False  # Нашли канал, где он не подписан
+        except Exception as e:
+            logging.error(f"Ошибка проверки подписки на {chat['id']}: {e}")
+            return False # Если бот не может проверить (например, его нет в канале), считаем что не подписан
+    return True

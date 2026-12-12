@@ -1,0 +1,98 @@
+# handlers/chat_guard.py
+from aiogram import Router, F
+from aiogram.types import Message, ChatJoinRequest, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+import logging
+
+from db import supabase
+from OP import REQUIRED_CHATS, PORTAL_BOT_LINK, BOT_LINK
+
+router = Router()
+
+# ================= СОХРАНЕНИЕ И ПРОВЕРКА ЗАЯВОК =================
+
+@router.chat_join_request()
+async def on_join_request(request: ChatJoinRequest):
+    """Сохраняем заявку в базу данных, чтобы она не сбрасывалась при перезагрузке"""
+    uid = request.from_user.id
+    cid = request.chat.id
+    try:
+        supabase.table("pending_requests").insert({
+            "user_id": uid,
+            "chat_id": cid
+        }).execute()
+        logging.info(f"Заявка сохранена: user={uid}, chat={cid}")
+    except Exception as e:
+        logging.error(f"Ошибка сохранения заявки: {e}")
+
+async def check_all_subscriptions(bot, user_id: int) -> bool:
+    """Проверяет, подписан ли пользователь на все обязательные чаты (или подал заявки)"""
+    # 1. Достаем заявки из БД
+    res = supabase.table("pending_requests").select("chat_id").eq("user_id", user_id).execute()
+    sent_requests = {row["chat_id"] for row in res.data}
+    
+    for chat in REQUIRED_CHATS:
+        chat_id = chat["id"]
+        
+        try:
+            # Проверяем реальный статус в Telegram
+            member = await bot.get_chat_member(chat_id=chat_id, user_id=user_id)
+            if member.status in ["member", "administrator", "creator"]:
+                continue # Пользователь уже в чате, всё ок
+        except Exception as e:
+            logging.error(f"Ошибка проверки {chat_id}: {e}")
+            
+        # Если он не участник, проверяем, подавал ли он заявку
+        if chat_id not in sent_requests:
+            return False # Нет ни подписки, ни заявки
+            
+    return True # Прошли все чаты
+
+# ================= ОБРАБОТЧИК СООБЩЕНИЙ =================
+
+# Ловим сообщения в группах, но НЕ команды (начинающиеся на /)
+# Роутер должен быть подключен ПОСЛЕДНИМ в main.py
+@router.message(F.chat.type.in_({"group", "supergroup"}), ~F.text.startswith("/"))
+async def check_user_in_chat(message: Message, bot):
+    user_id = message.from_user.id
+    
+    # Пропускаем самого бота
+    if user_id == bot.id:
+        return
+
+    # 1. Проверяем подписку
+    is_subscribed = await check_all_subscriptions(bot, user_id)
+    if is_subscribed:
+        return # Всё ок
+
+    # 2. Удаляем сообщение
+    try:
+        await message.delete()
+    except Exception as e:
+        logging.error(f"Не могу удалить сообщение. Бот админ? {e}")
+
+    # 3. Пытаемся написать в ЛС
+    try:
+        channels_list = "\n".join([f"- {c['title']}" for c in REQUIRED_CHATS])
+        kb = InlineKeyboardBuilder()
+        kb.row(InlineKeyboardButton(text="Подписаться через бота", url=PORTAL_BOT_LINK))
+        
+        await bot.send_message(
+            user_id,
+            f"Ваше сообщение в «{message.chat.title}» удалено.\n\n"
+            f"Чтобы продолжить писать в этом чате, вы должны состоять в:\n"
+            f"{channels_list}\n\n"
+            "Также откройте PORTAL и пройдите капчу.",
+            reply_markup=kb.as_markup()
+        )
+    except Exception as e:
+        # 4. Если ЛС заблокированы — отвечаем в чате
+        logging.warning(f"Не могу написать в ЛС {user_id}: {e}")
+        try:
+            link_text = f'<a href="{BOT_LINK}">напишите боту в личку /start</a>'
+            await message.reply(
+                f"Ваше сообщение удалено. Чтобы вы смогли писать в чат, {link_text}",
+                parse_mode="HTML"
+            )
+        except Exception as ex:
+            logging.error(f"Не могу ответить в чат: {ex}")

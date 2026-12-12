@@ -4,7 +4,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from config import BOT_TOKEN
 from keep_alive import start_web_server
-from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb
+from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb, chat_guard
 from handlers import deals
 from handlers import admin_panel
 
@@ -24,7 +24,8 @@ async def main():
     dp.include_router(menu_cb.router)    
     dp.include_router(broadcast.router)    # личка: /broadcast
     dp.include_router(deals.router)
-    dp.include_router(admin_panel.router)    
+    dp.include_router(admin_panel.router)  
+    dp.include_router(chat_guard.router)    
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
