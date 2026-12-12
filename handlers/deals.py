@@ -370,20 +370,31 @@ async def deal_cancel_decline(cb: CallbackQuery):
     # Сбрасываем предложение
     supabase.table("deals").update({"cancel_offer_by": None}).eq("deal_code", deal_code).execute()
     
-    # Сообщение тому, кто нажал "Отклонить"
-    await cb.message.edit_text("❌ <b>Предложение отклонено.</b> Сделка продолжается.", parse_mode="HTML")
+    # Уведомляем того, кто отклонил (в текущем чате)
+    await cb.message.edit_text("❌ <b>Предложение отклонено. Сделка продолжается.</b>", parse_mode="HTML")
     
-    # Возвращаем меню обоим участникам
+    # Определяем, кто второй участник
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    # Меню для покупателя
+    other_id = buyer_id if cb.from_user.id == seller_id else seller_id
+    
+    # Отправляем уведомление ВТОРОЙ стороне
+    try:
+        await cb.bot.send_message(
+            other_id,
+            "❌ <b>Предложение отклонено. Сделка продолжается.</b>",
+            parse_mode="HTML"
+        )
+    except Exception:
+        pass  # если юзер заблокировал бота
+    
+    # Возвращаем меню обоим (как в прошлом коде, чтобы не терять кнопки)
     kb_buyer = InlineKeyboardBuilder()
     kb_buyer.row(InlineKeyboardButton(text="🆘 Арбитраж / спор", callback_data=f"deal_dispute:{deal_code}"))
     kb_buyer.row(InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"deal_cancel_req:{deal_code}"))
     kb_buyer.row(InlineKeyboardButton(text="💬 Отправить сообщение", callback_data=f"deal_msg:{deal_code}"))
 
-    # Меню для продавца
     kb_seller = InlineKeyboardBuilder()
     kb_seller.row(InlineKeyboardButton(text="✅ Я выполнил условия", callback_data=f"deal_completed:{deal_code}"))
     kb_seller.row(InlineKeyboardButton(text="🆘 Арбитраж / спор", callback_data=f"deal_dispute:{deal_code}"))
@@ -652,6 +663,7 @@ async def arbiter_send_msg_process(message: Message, state: FSMContext):
 # ================= РЕШЕНИЯ АРБИТРА =================
 
 # --- Возврат покупателю (97%) ---
+# --- Возврат покупателю (97%) ---
 @router.callback_query(F.data.startswith("arb_dec_buyer:"))
 async def arbiter_decision_buyer(cb: CallbackQuery):
     if cb.from_user.id != ADMIN_ID: return
@@ -661,15 +673,26 @@ async def arbiter_decision_buyer(cb: CallbackQuery):
     deal = res.data[0]
     
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
+    seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    # Возвращаем покупателю 97% от суммы сделки (без учета комиссии, которую он платил сверху)
-    # Если покупатель платил комиссию, мы возвращаем только 97% от суммы САМОЙ СДЕЛКИ.
     refund = deal["amount"] * 0.97
     
     supabase.rpc("add_balance", {"p_user_id": buyer_id, "p_amount": refund}).execute()
     supabase.table("deals").update({"status": "resolved_buyer", "dispute_status": "resolved"}).eq("deal_code", deal_code).execute()
     
-    await cb.bot.send_message(buyer_id, f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в вашу пользу. Вам возвращено {refund:.2f} USDT (за вычетом 3% сервисного сбора).", parse_mode="HTML")
+    # Уведомление покупателю
+    await cb.bot.send_message(
+        buyer_id, 
+        f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в вашу пользу. Вам начислено {refund:.2f} USDT (за вычетом 3% сервисного сбора).", 
+        parse_mode="HTML"
+    )
+    # Уведомление продавцу
+    await cb.bot.send_message(
+        seller_id, 
+        f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в пользу Покупателя. Вам ничего не начислено.", 
+        parse_mode="HTML"
+    )
+    
     await cb.message.edit_text("✅ Спор закрыт в пользу Покупателя.")
     await cb.answer()
 
@@ -682,18 +705,31 @@ async def arbiter_decision_seller(cb: CallbackQuery):
     res = supabase.table("deals").select("*").eq("deal_code", deal_code).execute()
     deal = res.data[0]
     
+    buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    # Продавцу отдаем 97% от суммы сделки
     payout = deal["amount"] * 0.97
     
     supabase.rpc("add_balance", {"p_user_id": seller_id, "p_amount": payout}).execute()
     supabase.table("deals").update({"status": "resolved_seller", "dispute_status": "resolved"}).eq("deal_code", deal_code).execute()
     
-    await cb.bot.send_message(seller_id, f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в вашу пользу. Вам начислено {payout:.2f} USDT (за вычетом 3% сервисного сбора).", parse_mode="HTML")
+    # Уведомление продавцу
+    await cb.bot.send_message(
+        seller_id, 
+        f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в вашу пользу. Вам начислено {payout:.2f} USDT (за вычетом 3% сервисного сбора).", 
+        parse_mode="HTML"
+    )
+    # Уведомление покупателю
+    await cb.bot.send_message(
+        buyer_id, 
+        f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен в пользу Продавца. Вам ничего не начислено.", 
+        parse_mode="HTML"
+    )
+    
     await cb.message.edit_text("✅ Спор закрыт в пользу Продавца.")
     await cb.answer()
 
+# --- Разделить 50/50 (по 48.5%) ---
 @router.callback_query(F.data.startswith("arb_dec_split:"))
 async def arbiter_decision_split(cb: CallbackQuery):
     if cb.from_user.id != ADMIN_ID: return
@@ -705,7 +741,6 @@ async def arbiter_decision_split(cb: CallbackQuery):
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    # 97% от суммы сделки, деленное на 2. Округляем ВНИЗ до 2 знаков.
     half = math.floor((deal["amount"] * 0.97 / 2) * 100) / 100
     
     supabase.rpc("add_balance", {"p_user_id": buyer_id, "p_amount": half}).execute()
@@ -713,8 +748,13 @@ async def arbiter_decision_split(cb: CallbackQuery):
     
     supabase.table("deals").update({"status": "resolved_split", "dispute_status": "resolved"}).eq("deal_code", deal_code).execute()
     
-    await cb.bot.send_message(buyer_id, f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен (50/50). Вам начислено {half:.2f} USDT.", parse_mode="HTML")
-    await cb.bot.send_message(seller_id, f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен (50/50). Вам начислено {half:.2f} USDT.", parse_mode="HTML")
+    # Уведомление обоим
+    text_to_both = (
+        f"⚖️ Арбитраж по сделке <code>{deal_code}</code> завершен (50/50). "
+        f"Вам начислено {half:.2f} USDT (за вычетом 3% сервисного сбора)."
+    )
+    await cb.bot.send_message(buyer_id, text_to_both, parse_mode="HTML")
+    await cb.bot.send_message(seller_id, text_to_both, parse_mode="HTML")
     
     await cb.message.edit_text("✅ Спор закрыт в пропорции 50/50, средства начислены сторонам.")
     await cb.answer()
