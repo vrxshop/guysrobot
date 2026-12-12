@@ -254,7 +254,7 @@ async def deal_accept(cb: CallbackQuery):
         parse_mode="HTML"
     )
     
-    await cb.message.edit_text("✅ Вы приняли сделку! Ожидайте оплаты от партнёра.")
+    await cb.message.edit_text("✅ Вы приняли сделку! Сделка начнется, после оплаты покупателем")
     await cb.answer()
 
 @router.callback_query(F.data.startswith("deal_pay:"))
@@ -364,12 +364,42 @@ async def deal_cancel_accept(cb: CallbackQuery):
 @router.callback_query(F.data.startswith("deal_cancel_dec:"))
 async def deal_cancel_decline(cb: CallbackQuery):
     deal_code = cb.data.split(":")[1]
-    res = supabase.table("deals").select("creator_id, partner_id").eq("deal_code", deal_code).execute()
+    res = supabase.table("deals").select("*").eq("deal_code", deal_code).execute()
     deal = res.data[0]
     
+    # Сбрасываем предложение
     supabase.table("deals").update({"cancel_offer_by": None}).eq("deal_code", deal_code).execute()
     
+    # Сообщение тому, кто нажал "Отклонить"
     await cb.message.edit_text("❌ <b>Предложение отклонено.</b> Сделка продолжается.", parse_mode="HTML")
+    
+    # Возвращаем меню обоим участникам
+    buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
+    seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
+    
+    # Меню для покупателя
+    kb_buyer = InlineKeyboardBuilder()
+    kb_buyer.row(InlineKeyboardButton(text="🆘 Арбитраж / спор", callback_data=f"deal_dispute:{deal_code}"))
+    kb_buyer.row(InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"deal_cancel_req:{deal_code}"))
+    kb_buyer.row(InlineKeyboardButton(text="💬 Отправить сообщение", callback_data=f"deal_msg:{deal_code}"))
+
+    # Меню для продавца
+    kb_seller = InlineKeyboardBuilder()
+    kb_seller.row(InlineKeyboardButton(text="✅ Я выполнил условия", callback_data=f"deal_completed:{deal_code}"))
+    kb_seller.row(InlineKeyboardButton(text="🆘 Арбитраж / спор", callback_data=f"deal_dispute:{deal_code}"))
+    kb_seller.row(InlineKeyboardButton(text="❌ Отменить сделку", callback_data=f"deal_cancel_req:{deal_code}"))
+    kb_seller.row(InlineKeyboardButton(text="💬 Отправить сообщение", callback_data=f"deal_msg:{deal_code}"))
+    
+    menu_text = (
+        "🚀 <b>СДЕЛКА НАЧАЛАСЬ</b>\n\n"
+        f"Сделка <code>{deal_code}</code> оплачена.\n"
+        "Продавец выполняет условия, покупатель ожидает результата.\n\n"
+        "<blockquote>Если возникнут разногласия, откройте спор.</blockquote>"
+    )
+    
+    await cb.bot.send_message(buyer_id, menu_text, reply_markup=kb_buyer.as_markup(), parse_mode="HTML")
+    await cb.bot.send_message(seller_id, menu_text, reply_markup=kb_seller.as_markup(), parse_mode="HTML")
+    
     await cb.answer()
 
 # ================= СООБЩЕНИЯ СТОРОН =================
