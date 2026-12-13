@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 
 from db import supabase
 from config import ADMIN_ID
-from utils import get_user_row
+from utils import resolve_username, get_user_row
 
 router = Router()
 
@@ -135,4 +135,100 @@ async def process_reject_reason(message: Message, state: FSMContext):
         f"💰 Средства возвращены на ваш баланс."
     )
     await message.reply("✅ Заявка отклонена, средства возвращены пользователю.")
+    await state.clear()
+    
+# 1. Команда /panel
+@router.message(Command("panel"))
+async def cmd_panel(message: Message):
+    if message.from_user.id != ADMIN_ID: return
+    
+    kb = InlineKeyboardBuilder()
+    kb.row(InlineKeyboardButton(text="💲 Депозиты", callback_data="admin_deposits"))
+    
+    await message.answer("🛠 <b>Панель администратора</b>\nВыберите раздел:", reply_markup=kb.as_markup(), parse_mode="HTML")
+
+# 2. Кнопка "Депозиты"
+@router.callback_query(F.data == "admin_deposits")
+async def admin_deposits(cb: CallbackQuery, state: FSMContext):
+    if cb.from_user.id != ADMIN_ID: return
+    
+    await state.set_state(DepositState.waiting_user)
+    await cb.message.edit_text(
+        "💲 <b>Управление депозитами</b>\n\n"
+        "Введите @username или ID пользователя, чтобы посмотреть/изменить его депозит:",
+        parse_mode="HTML"
+    )
+    await cb.answer()
+
+# 3. Получаем юзера и показываем его текущий депозит
+@router.message(DepositState.waiting_user)
+async def process_deposit_user(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID: return
+    
+    target_raw = message.text.strip()
+    target_id = None
+    
+    if target_raw.startswith("@"):
+        target_id = await resolve_username(target_raw)
+    else:
+        try:
+            target_id = int(target_raw)
+        except ValueError:
+            await message.reply("❌ Некорректный формат. Введите @username или числовой ID.")
+            return
+    
+    if not target_id:
+        await message.reply("❌ Пользователь не найден в базе.")
+        return
+    
+    user = get_user_row(target_id) or {}
+    current_dep = float(user.get("deposit", 0))
+    uname = f"@{user.get('username')}" if user.get('username') else target_id
+    
+    await state.update_data(target_id=target_id)
+    await state.set_state(DepositState.waiting_amount)
+    
+    await message.reply(
+        f"💰 Депозит пользователя {uname}: <b>{current_dep:.2f}$</b>\n\n"
+        "Чтобы изменить депозит напишите в чат сумму, пример: <code>-100</code> или <code>-45.5</code> либо <code>+10</code> или <code>+50.6</code>.\n"
+        "Чтобы отменить действие введите /cancel",
+        parse_mode="HTML"
+    )
+
+# 4. Изменяем депозит
+@router.message(DepositState.waiting_amount)
+async def process_deposit_amount(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID: return
+    
+    if message.text == "/cancel":
+        await state.clear()
+        await message.reply("❌ Действие отменено.")
+        return
+    
+    try:
+        amount = float(message.text.strip().replace(",", "."))
+    except ValueError:
+        await message.reply("❌ Введите корректное число с плюсом или минусом. Например: +50 или -10.5")
+        return
+    
+    data = await state.get_data()
+    target_id = data.get("target_id")
+    
+    user = get_user_row(target_id) or {}
+    current_dep = float(user.get("deposit", 0))
+    new_dep = current_dep + amount
+    
+    if new_dep < 0:
+        await message.reply(f"❌ Депозит не может быть меньше 0. Сейчас у пользователя {current_dep:.2f}$.")
+        return
+    
+    # Обновляем в БД
+    supabase.table("users").update({"deposit": new_dep}).eq("user_id", target_id).execute()
+    
+    uname = f"@{user.get('username')}" if user.get('username') else target_id
+    await message.reply(
+        f"✅ Депозит пользователя {uname} изменен.\n"
+        f"Было: {current_dep:.2f}$ → Стало: <b>{new_dep:.2f}$</b>",
+        parse_mode="HTML"
+    )
     await state.clear()

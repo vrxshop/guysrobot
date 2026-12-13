@@ -3,13 +3,12 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
 from db import supabase
-from utils import resolve_username, upsert_user, get_user_row, get_last_rep
+from utils import resolve_username, get_user_row, get_last_rep
 from handlers.rep_list import fetch_summary
 from formatters import fmt_date_short
 
 router = Router()
 
-# handlers/info.py
 @router.message(Command("и"))
 async def show_info(message: Message):
     parts = message.text.split(maxsplit=1)
@@ -42,7 +41,6 @@ async def show_info(message: Message):
     minus_sum = float(s["minus_sum"] or 0)
     total = plus_count + minus_count
 
-    # процент хороших
     percent = round(plus_count / total * 100) if total else 0
     emoji = "👍" if percent >= 50 else "👎"
 
@@ -54,6 +52,30 @@ async def show_info(message: Message):
 
     username = f"@{user['username']}" if user.get("username") else f"ID {target_id}"
     reg = fmt_date_short(user["registered_at"]) if user.get("registered_at") else "—"
+    deposit = float(user.get("deposit", 0))
+
+    # --- СЧИТАЕМ СДЕЛКИ ---
+    deals_res = supabase.table("deals").select("amount, status").or_(f"creator_id.eq.{target_id},partner_id.eq.{target_id}").execute()
+    deals_count = len(deals_res.data) if deals_res.data else 0
+    deals_sum = sum(float(d["amount"]) for d in deals_res.data if d["status"] in ["completed", "resolved_buyer", "resolved_seller", "resolved_split"]) if deals_res.data else 0
+
+    # --- СЧИТАЕМ АРБИТРАЖИ ---
+    deals_dispute = [d for d in deals_res.data if d["status"] in ["resolved_buyer", "resolved_seller", "resolved_split"]] if deals_res.data else []
+    arb_plus = 0
+    arb_minus = 0
+    for d in deals_dispute:
+        # Если он создатель
+        if d.get("creator_id") == target_id:
+            if (d["status"] == "resolved_buyer" and d.get("creator_role") == "buyer") or (d["status"] == "resolved_seller" and d.get("creator_role") == "seller"):
+                arb_plus += 1
+            elif d["status"] in ["resolved_buyer", "resolved_seller"]:
+                arb_minus += 1
+        # Если он партнер
+        elif d.get("partner_id") == target_id:
+            if (d["status"] == "resolved_buyer" and d.get("creator_role") == "seller") or (d["status"] == "resolved_seller" and d.get("creator_role") == "buyer"):
+                arb_plus += 1
+            elif d["status"] in ["resolved_buyer", "resolved_seller"]:
+                arb_minus += 1
 
     text = (
         f"ℹ️ Информация о пользователе\n\n"
@@ -63,18 +85,15 @@ async def show_info(message: Message):
         f"⭐️ Репутация:\n"
         f"➕ {plus_count} ({plus_sum:.2f}$)  ➖ {minus_count} ({minus_sum:.2f}$)\n"
         f"{last_line}\n\n"
-        f"✅ Сделки: {user.get('deals_count', 0)} ({float(user.get('deals_sum', 0)):.2f}$)\n"
-        f"🏆 Арбитражи: +{user.get('arbitrages_plus', 0)} / -{user.get('arbitrages_minus', 0)}\n"
-        f"💲 Депозит: {float(user.get('deposit', 0)):.2f}$\n\n"
+        f"✅ Сделки: {deals_count} ({deals_sum:.2f}$)\n"
+        f"🏆 Арбитражи: +{arb_plus} / -{arb_minus}\n"
+        f"💲 Депозит: {deposit:.2f}$\n\n"
         f"📅 Регистрация: {reg}\n"
         f"👀 Интересовались: {user.get('views_count', 0)} раз"
     )
 
     kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(
-            text="Все репутации",
-            url=f"https://t.me/guysrobot?start=reps{target_id}"
-        )
+        InlineKeyboardButton(text="Все репутации", url=f"https://t.me/guysrobot?start=reps{target_id}")
     ]])
 
-    await message.reply(text, reply_markup=kb)
+    await message.reply(text, reply_markup=kb, parse_mode="HTML")
