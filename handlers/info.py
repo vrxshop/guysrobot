@@ -54,28 +54,38 @@ async def show_info(message: Message):
     reg = fmt_date_short(user["registered_at"]) if user.get("registered_at") else "—"
     deposit = float(user.get("deposit", 0))
 
-    # --- СЧИТАЕМ СДЕЛКИ ---
-    deals_res = supabase.table("deals").select("amount, status").or_(f"creator_id.eq.{target_id},partner_id.eq.{target_id}").execute()
-    deals_count = len(deals_res.data) if deals_res.data else 0
-    deals_sum = sum(float(d["amount"]) for d in deals_res.data if d["status"] in ["completed", "resolved_buyer", "resolved_seller", "resolved_split"]) if deals_res.data else 0
-
-    # --- СЧИТАЕМ АРБИТРАЖИ ---
-    deals_dispute = [d for d in deals_res.data if d["status"] in ["resolved_buyer", "resolved_seller", "resolved_split"]] if deals_res.data else []
+    # --- СЧИТАЕМ СДЕЛКИ И АРБИТРАЖИ ---
+    # Берем все сделки, где юзер создатель или партнер
+    deals_res = supabase.table("deals").select("*").or_(f"creator_id.eq.{target_id},partner_id.eq.{target_id}").execute()
+    deals_data = deals_res.data if deals_res.data else []
+    
+    # Считаем все сделки
+    deals_count = len(deals_data)
+    
+    # Сумма всех сделок (включая завершенные и арбитражи)
+    deals_sum = 0.0
     arb_plus = 0
     arb_minus = 0
-    for d in deals_dispute:
-        # Если он создатель
-        if d.get("creator_id") == target_id:
-            if (d["status"] == "resolved_buyer" and d.get("creator_role") == "buyer") or (d["status"] == "resolved_seller" and d.get("creator_role") == "seller"):
-                arb_plus += 1
-            elif d["status"] in ["resolved_buyer", "resolved_seller"]:
-                arb_minus += 1
-        # Если он партнер
-        elif d.get("partner_id") == target_id:
-            if (d["status"] == "resolved_buyer" and d.get("creator_role") == "seller") or (d["status"] == "resolved_seller" and d.get("creator_role") == "buyer"):
-                arb_plus += 1
-            elif d["status"] in ["resolved_buyer", "resolved_seller"]:
-                arb_minus += 1
+    
+    for d in deals_data:
+        amount = float(d["amount"])
+        
+        # Сумма учитывается только для завершенных и арбитражных
+        if d["status"] in ["completed", "resolved_buyer", "resolved_seller", "resolved_split"]:
+            deals_sum += amount
+            
+        # Считаем арбитражи
+        if d.get("dispute_status") == "resolved":
+            is_creator = (d.get("creator_id") == target_id)
+            # Роль этого юзера в сделке
+            my_role = d.get("creator_role") if is_creator else ("seller" if d.get("creator_role") == "buyer" else "buyer")
+            
+            if d["status"] == "resolved_buyer":
+                if my_role == "buyer": arb_plus += 1
+                else: arb_minus += 1
+            elif d["status"] == "resolved_seller":
+                if my_role == "seller": arb_plus += 1
+                else: arb_minus += 1
 
     text = (
         f"ℹ️ Информация о пользователе\n\n"
