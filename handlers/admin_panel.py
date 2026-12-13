@@ -15,6 +15,10 @@ router = Router()
 class AdminWithdrawAction(StatesGroup):
     waiting_check = State()
     waiting_reject_reason = State()
+    
+class DepositState(StatesGroup):
+    waiting_user = State()
+    waiting_amount = State()
 
 # ================= ПАНЕЛЬ ВЫВОДОВ =================
 
