@@ -10,6 +10,7 @@ from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb
 from handlers import deals
 from handlers import admin_panel
 from handlers import autopost
+from db import supabase
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
