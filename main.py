@@ -63,7 +63,14 @@ async def main():
                             
                     if should_send:
                         logging.info("🚀 Отправка сообщения в группы...")
-                        for chat in REQUIRED_CHATS:
+                        
+                        # Берем чаты из конфига, если их нет - пропускаем
+                        target_chats = conf.get("target_chats", [])
+                        if not target_chats:
+                            logging.warning(f"⚠️ В конфиге {conf['id']} не выбраны чаты для постинга!")
+                            continue # Пропускаем этот конфиг
+                            
+                        for chat_id in target_chats:
                             try:
                                 kb = InlineKeyboardBuilder()
                                 for btn in conf["buttons"]:
@@ -72,14 +79,14 @@ async def main():
                                 markup = kb.as_markup() if conf["buttons"] else None
                                 
                                 if conf["file_type"] == "photo":
-                                    await bot.send_photo(chat["id"], conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                    await bot.send_photo(chat_id, conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
                                 elif conf["file_type"] == "video":
-                                    await bot.send_video(chat["id"], conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                    await bot.send_video(chat_id, conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
                                 else:
-                                    await bot.send_message(chat["id"], conf["message_text"], reply_markup=markup, parse_mode="HTML")
-                                logging.info(f"✅ Успешно отправлено в {chat['id']}")
+                                    await bot.send_message(chat_id, conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                logging.info(f"✅ Успешно отправлено в {chat_id}")
                             except Exception as e:
-                                logging.error(f"❌ Ошибка автопостинга в {chat['id']}: {e}")
+                                logging.error(f"❌ Ошибка автопостинга в {chat_id}: {e}")
                         
                         # Обновляем время последней отправки
                         supabase.table("autoposts").update({"last_sent_at": now.isoformat()}).eq("id", conf["id"]).execute()
