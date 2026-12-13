@@ -18,13 +18,13 @@ class Topup(StatesGroup):
     waiting_amount = State()
 
 # ================= НАСТРОЙКИ ССЫЛОК =================
-URL_TERMS = "https://google.com"
-URL_RULES = "https://google.com"
-URL_FAQ = "https://google.com"
-URL_ARBITRAGE = "https://google.com"
-URL_FORBIDDEN = "https://google.com"
-URL_PG_LOBBY = "https://google.com"
-URL_PROFILE_RULES = "https://google.com"
+URL_TERMS = "https://telegra.ph/Polzovatelskoe-soglashenie-Guysrobot-12-13"
+URL_RULES = "https://telegra.ph/Pravila-PG-12-13"
+URL_FAQ = "https://telegra.ph/FAQ-12-13-26"
+URL_ARBITRAGE = "https://telegra.ph/Arbitrazh-kak-vyzvat-i-kak-prohodit-12-13"
+URL_FORBIDDEN = "https://telegra.ph/Zapreshchyonnye-sdelki-12-13"
+URL_PG_LOBBY = "https://t.me/guysportalbot"
+URL_PROFILE_RULES = "https://telegra.ph/Pravila-PG-12-13"
 
 # ================= КЛАВИАТУРЫ =================
 def get_main_menu_kb():
@@ -75,7 +75,7 @@ async def cb_back(cb: CallbackQuery):
     text = (
         "<b>ДОБРО ПОЖАЛОВАТЬ В BSG АВТОГАРАНТ</b>\n\n"
         "Безопасное сопровождение сделок между участниками.\n"
-        "Комиссия сервиса: 3%\n\n"
+        "Комиссия сервиса: 2%\n\n"
         f"Ваш ID: <code>{user_id}</code>\n\n"
         "⬇️ Выберите действие ниже."
     )
@@ -206,7 +206,7 @@ async def cb_my_deal_view(cb: CallbackQuery):
         f"👤 Покупатель: {buyer_name}\n"
         f"👤 Продавец: {seller_name}\n"
         f"💰 Сумма: {deal['amount']:.2f} USDT\n"
-        f"⚖️ Комиссия: {deal['amount'] * 0.03:.2f} USDT\n"
+        f"⚖️ Комиссия: {deal['amount'] * 0.02:.2f} USDT\n"
         f"💳 Комиссию платит: {comm_text}\n\n"
         f"📝 Условия и правила:\n{deal['terms']}"
     )
