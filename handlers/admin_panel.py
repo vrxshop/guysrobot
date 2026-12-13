@@ -148,6 +148,7 @@ async def cmd_panel(message: Message):
     
     kb = InlineKeyboardBuilder()
     kb.row(InlineKeyboardButton(text="💲 Депозиты", callback_data="admin_deposits"))
+    kb.row(InlineKeyboardButton(text="📢 Автопостинг", callback_data="admin_autopost"))
     
     await message.answer("🛠 <b>Панель администратора</b>\nВыберите раздел:", reply_markup=kb.as_markup(), parse_mode="HTML")
 
