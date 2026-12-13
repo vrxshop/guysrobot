@@ -226,19 +226,13 @@ async def show_autopost_preview(message: Message, state: FSMContext):
     kb.row(InlineKeyboardButton(text="✅ Все верно", callback_data="autopost_save"))
     kb.row(InlineKeyboardButton(text="❌ Отмена", callback_data="autopost_cancel"))
     
-    # Обрати внимание: edit_text не сработает, если было отправлено фото, поэтому используем edit_caption для медиа
+    # ВАЖНО: Используем answer_... (отправку нового сообщения), а не edit_...
     if data["file_type"] == "photo":
-        if message.caption is not None:
-            await message.edit_caption(caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
-        else:
-            await message.answer_photo(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        await message.answer_photo(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
     elif data["file_type"] == "video":
-        if message.caption is not None:
-            await message.edit_caption(caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
-        else:
-            await message.answer_video(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        await message.answer_video(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
     else:
-        await message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        await message.answer(text, reply_markup=kb.as_markup(), parse_mode="HTML")
 
 @router.callback_query(F.data == "autopost_save", AutopostCreate.confirming)
 async def autopost_save(cb: CallbackQuery, state: FSMContext):
