@@ -16,8 +16,29 @@ bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 
 async def main():
-        # Фоновая задача для автопостинга
-        async def autopost_worker():
+    # Запускаем веб-сервер (если он у тебя есть)
+    await start_web_server()
+    
+    # Настройка бота и диспетчера
+    bot = Bot(token=BOT_TOKEN)
+    dp = Dispatcher()
+    
+    # Подключение всех роутеров
+    from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb, admin_panel, deals, chat_guard, autopost
+    dp.include_router(rep.router)
+    dp.include_router(info.router)
+    dp.include_router(start.router)
+    dp.include_router(broadcast.router)
+    dp.include_router(deeplink.router)
+    dp.include_router(rep_list_cb.router)
+    dp.include_router(menu_cb.router)
+    dp.include_router(admin_panel.router)
+    dp.include_router(deals.router)
+    dp.include_router(autopost.router)
+    dp.include_router(chat_guard.router) # Этот всегда последним
+
+    # ================= ФОНОВАЯ ЗАДАЧА АВТОПОСТИНГА =================
+    async def autopost_worker():
         while True:
             try:
                 now = datetime.datetime.now(datetime.timezone.utc)
@@ -70,23 +91,11 @@ async def main():
                 
             await asyncio.sleep(60)
 
-    # Запускаем фоновую задачу
+    # Запускаем фоновую задачу перед polling
     asyncio.create_task(autopost_worker())
-    logging.basicConfig(level=logging.INFO)
-    
-    # 1. Запускаем веб-сервер для Render и UptimeRobot
-    await start_web_server()  
-    dp.include_router(rep.router)          # группа: +реп/-реп
-    dp.include_router(info.router)         # группа: /и
-    dp.include_router(deeplink.router)     # личка: /start с payload
-    dp.include_router(rep_list_cb.router)  # личка: callback-кнопки
-    dp.include_router(start.router)        # личка: обычный /start
-    dp.include_router(menu_cb.router)    
-    dp.include_router(broadcast.router)    # личка: /broadcast
-    dp.include_router(deals.router)
-    dp.include_router(admin_panel.router)  
-    dp.include_router(chat_guard.router)  
-    dp.include_router(autopost.router)    
+
+    # Запускаем бота
+    logging.info("Бот запущен!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
