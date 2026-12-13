@@ -17,26 +17,34 @@ dp = Dispatcher()
 
 async def main():
         # Фоновая задача для автопостинга
-    async def autopost_worker():
+        async def autopost_worker():
         while True:
             try:
                 now = datetime.datetime.now(datetime.timezone.utc)
                 res = supabase.table("autoposts").select("*").eq("is_active", True).execute()
+                logging.info(f"🔄 Автопостинг: найдено активных конфигов: {len(res.data)}")
                 
                 for conf in res.data:
                     last_sent = conf.get("last_sent_at")
                     interval = conf["interval_minutes"]
                     
+                    logging.info(f"⏱ Конфиг ID {conf['id']} (Интервал {interval}м). last_sent_at: {last_sent}")
+                    
                     should_send = False
                     if not last_sent:
                         should_send = True
+                        logging.info("👉 Отправляем: last_sent_at пустой")
                     else:
                         last_dt = datetime.datetime.fromisoformat(last_sent.replace("Z", "+00:00"))
-                        if (now - last_dt).total_seconds() >= (interval * 60):
+                        diff = (now - last_dt).total_seconds()
+                        logging.info(f"⏳ Прошло секунд: {diff} из {interval * 60}")
+                        
+                        if diff >= (interval * 60):
                             should_send = True
+                            logging.info("👉 Отправляем: прошло достаточно времени")
                             
                     if should_send:
-                        # Отправляем во все чаты из OP.py
+                        logging.info("🚀 Отправка сообщения в группы...")
                         for chat in REQUIRED_CHATS:
                             try:
                                 kb = InlineKeyboardBuilder()
@@ -51,15 +59,16 @@ async def main():
                                     await bot.send_video(chat["id"], conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
                                 else:
                                     await bot.send_message(chat["id"], conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                logging.info(f"✅ Успешно отправлено в {chat['id']}")
                             except Exception as e:
-                                logging.error(f"Ошибка автопостинга в {chat['id']}: {e}")
+                                logging.error(f"❌ Ошибка автопостинга в {chat['id']}: {e}")
                         
                         # Обновляем время последней отправки
                         supabase.table("autoposts").update({"last_sent_at": now.isoformat()}).eq("id", conf["id"]).execute()
             except Exception as e:
-                logging.error(f"Ошибка в фоновом цикле автопостинга: {e}")
+                logging.error(f"Критическая ошибка в автопостинге: {e}")
                 
-            await asyncio.sleep(60) # Проверяем каждую минуту
+            await asyncio.sleep(60)
 
     # Запускаем фоновую задачу
     asyncio.create_task(autopost_worker())
