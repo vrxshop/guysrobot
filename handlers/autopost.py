@@ -156,18 +156,15 @@ async def autopost_add_interval(message: Message, state: FSMContext):
 async def autopost_add_btn_count(message: Message, state: FSMContext):
     try:
         count = int(message.text.strip())
-        if count < 0 or count > 5: raise ValueError # Ограничим до 5 кнопок
+        if count < 0 or count > 5: raise ValueError
     except ValueError:
         await message.reply("❌ Введите число от 0 до 5.")
         return
     
     await state.update_data(btn_count=count, buttons=[], current_btn=0)
     
-    if count == 0:
-        await show_autopost_preview(message, state)
-    else:
-        await state.set_state(AutopostCreate.waiting_btn_text)
-        await message.reply("Введите название для 1-й кнопки:")
+    # ВМЕСТО ПРЕДПРОСМОТРА ВСЕГДА ВЫЗЫВАЕМ ВЫБОР ЧАТОВ
+    await show_chats_selection(message, state, [])
 
 @router.message(AutopostCreate.waiting_btn_text)
 async def autopost_add_btn_text(message: Message, state: FSMContext):
@@ -239,19 +236,36 @@ async def autopost_save(cb: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     await state.clear()
     
-    # Сохраняем в БД
-    supabase.table("autoposts").insert({
-        "message_text": data["text"],
-        "file_id": data["file_id"],
-        "file_type": data["file_type"],
-        "interval_minutes": data["interval"],
-        "buttons": data["buttons"],
-        "target_chats": data["selected_chats"], # <--- СОХРАНЯЕМ ВЫБРАННЫЕ ЧАТЫ
-        "is_active": True
-    }).execute()
-    
-    await cb.answer("✅ Автопостинг создан и запущен!", show_alert=True)
-    await admin_autopost_menu(cb)
+    try:
+        # Используем безопасный метод .get()
+        selected = data.get("selected_chats", [])
+        
+        if not selected:
+            await cb.answer("❌ Вы не выбрали ни одного чата! Создайте конфиг заново.", show_alert=True)
+            return
+            
+        insert_data = {
+            "message_text": data.get("text", ""),
+            "file_id": data.get("file_id"),
+            "file_type": data.get("file_type"),
+            "interval_minutes": data.get("interval", 1),
+            "buttons": data.get("buttons", []),
+            "target_chats": selected, 
+            "is_active": True
+        }
+        
+        # Пытаемся сохранить
+        supabase.table("autoposts").insert(insert_data).execute()
+        
+        await cb.answer("✅ Автопостинг создан!", show_alert=True)
+        
+        # Возвращаемся в меню
+        await admin_autopost_menu(cb)
+        
+    except Exception as e:
+        import logging
+        logging.error(f"❌ ОШИБКА ПРИ СОХРАНЕНИИ АВТОПОСТА: {e}")
+        await cb.answer(f"❌ Ошибка: {e}", show_alert=True)
 
 @router.callback_query(F.data == "autopost_cancel")
 async def autopost_cancel(cb: CallbackQuery, state: FSMContext):
