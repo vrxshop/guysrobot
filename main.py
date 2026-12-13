@@ -1,17 +1,67 @@
 # main.py
 import asyncio
 import logging
+import datetime
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram import Bot, Dispatcher
 from config import BOT_TOKEN
 from keep_alive import start_web_server
 from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb, chat_guard
 from handlers import deals
 from handlers import admin_panel
+from handlers import autopost
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 
 async def main():
+        # Фоновая задача для автопостинга
+    async def autopost_worker():
+        while True:
+            try:
+                now = datetime.datetime.now(datetime.timezone.utc)
+                res = supabase.table("autoposts").select("*").eq("is_active", True).execute()
+                
+                for conf in res.data:
+                    last_sent = conf.get("last_sent_at")
+                    interval = conf["interval_minutes"]
+                    
+                    should_send = False
+                    if not last_sent:
+                        should_send = True
+                    else:
+                        last_dt = datetime.datetime.fromisoformat(last_sent.replace("Z", "+00:00"))
+                        if (now - last_dt).total_seconds() >= (interval * 60):
+                            should_send = True
+                            
+                    if should_send:
+                        # Отправляем во все чаты из OP.py
+                        for chat in REQUIRED_CHATS:
+                            try:
+                                kb = InlineKeyboardBuilder()
+                                for btn in conf["buttons"]:
+                                    kb.row(InlineKeyboardButton(text=btn["text"], url=btn["url"]))
+                                
+                                markup = kb.as_markup() if conf["buttons"] else None
+                                
+                                if conf["file_type"] == "photo":
+                                    await bot.send_photo(chat["id"], conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                elif conf["file_type"] == "video":
+                                    await bot.send_video(chat["id"], conf["file_id"], caption=conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                                else:
+                                    await bot.send_message(chat["id"], conf["message_text"], reply_markup=markup, parse_mode="HTML")
+                            except Exception as e:
+                                logging.error(f"Ошибка автопостинга в {chat['id']}: {e}")
+                        
+                        # Обновляем время последней отправки
+                        supabase.table("autoposts").update({"last_sent_at": now.isoformat()}).eq("id", conf["id"]).execute()
+            except Exception as e:
+                logging.error(f"Ошибка в фоновом цикле автопостинга: {e}")
+                
+            await asyncio.sleep(60) # Проверяем каждую минуту
+
+    # Запускаем фоновую задачу
+    asyncio.create_task(autopost_worker())
     logging.basicConfig(level=logging.INFO)
     
     # 1. Запускаем веб-сервер для Render и UptimeRobot
@@ -25,7 +75,8 @@ async def main():
     dp.include_router(broadcast.router)    # личка: /broadcast
     dp.include_router(deals.router)
     dp.include_router(admin_panel.router)  
-    dp.include_router(chat_guard.router)    
+    dp.include_router(chat_guard.router)  
+    dp.include_router(autopost.router)    
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
