@@ -55,29 +55,29 @@ async def show_info(message: Message):
     deposit = float(user.get("deposit", 0))
 
     # --- СЧИТАЕМ СДЕЛКИ И АРБИТРАЖИ ---
-    # Берем все сделки, где юзер создатель или партнер
     deals_res = supabase.table("deals").select("*").or_(f"creator_id.eq.{target_id},partner_id.eq.{target_id}").execute()
     deals_data = deals_res.data if deals_res.data else []
     
-    # Считаем все сделки
     deals_count = len(deals_data)
-    
-    # Сумма всех сделок (включая завершенные и арбитражи)
     deals_sum = 0.0
+    
     arb_plus = 0
     arb_minus = 0
-    
+    arb_split = 0
+    arb_total_sum = 0.0  # Сумма всех арбитражей в деньгах
+
     for d in deals_data:
         amount = float(d["amount"])
         
-        # Сумма учитывается только для завершенных и арбитражных
+        # Общая сумма завершенных сделок
         if d["status"] in ["completed", "resolved_buyer", "resolved_seller", "resolved_split"]:
             deals_sum += amount
             
         # Считаем арбитражи
         if d.get("dispute_status") == "resolved":
+            arb_total_sum += amount  # Добавляем сумму сделки в общую сумму арбитражей
+            
             is_creator = (d.get("creator_id") == target_id)
-            # Роль этого юзера в сделке
             my_role = d.get("creator_role") if is_creator else ("seller" if d.get("creator_role") == "buyer" else "buyer")
             
             if d["status"] == "resolved_buyer":
@@ -86,6 +86,8 @@ async def show_info(message: Message):
             elif d["status"] == "resolved_seller":
                 if my_role == "seller": arb_plus += 1
                 else: arb_minus += 1
+            elif d["status"] == "resolved_split":
+                arb_split += 1
 
     text = (
         f"ℹ️ Информация о пользователе\n\n"
@@ -96,7 +98,7 @@ async def show_info(message: Message):
         f"➕ {plus_count} ({plus_sum:.2f}$)  ➖ {minus_count} ({minus_sum:.2f}$)\n"
         f"{last_line}\n\n"
         f"✅ Сделки: {deals_count} ({deals_sum:.2f}$)\n"
-        f"🏆 Арбитражи: +{arb_plus} / -{arb_minus}\n"
+        f"🏆 Арбитражи: +{arb_plus} / -{arb_minus} / ={arb_split} ({arb_total_sum:.2f}$)\n"
         f"💲 Депозит: {deposit:.2f}$\n\n"
         f"📅 Регистрация: {reg}\n"
         f"👀 Интересовались: {user.get('views_count', 0)} раз"
