@@ -94,7 +94,7 @@ def get_main_menu_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="✅ Создать сделку • комиссия 2%", callback_data="menu_create_deal"),
-     
+    )
     builder.row(
         InlineKeyboardButton(text="🔗 Мой профиль", callback_data="menu_profile"),
     )
