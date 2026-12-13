@@ -21,6 +21,7 @@ class AutopostCreate(StatesGroup):
     waiting_buttons_count = State()
     waiting_btn_text = State()
     waiting_btn_url = State()
+    choosing_chats = State()
     confirming = State()
 
 class AutopostEdit(StatesGroup):
@@ -195,7 +196,7 @@ async def autopost_add_btn_url(message: Message, state: FSMContext):
         await state.set_state(AutopostCreate.waiting_btn_text)
         await message.reply(f"Введите название для {current_btn + 1}-й кнопки:")
     else:
-        await show_autopost_preview(message, state)
+        await show_chats_selection(message, state, [])
 
 async def show_autopost_preview(message: Message, state: FSMContext):
     data = await state.get_data()
@@ -207,10 +208,16 @@ async def show_autopost_preview(message: Message, state: FSMContext):
         btn_text += f"\n{i+1}. {b['text']} ({b['url']})"
     if not btn_text: btn_text = "Нет"
     
+    # Получаем названия выбранных чатов
+    from OP import REQUIRED_CHATS
+    selected_titles = [c["title"] for c in REQUIRED_CHATS if c["id"] in data.get("selected_chats", [])]
+    chats_text = ", ".join(selected_titles) if selected_titles else "Не выбраны"
+    
     text = (
         f"👀 <b>Проверьте настройки конфига:</b>\n\n"
         f"📝 Текст: {data['text'] or '[Медиа]'}\n"
         f"⏱ Интервал: {data['interval']} мин.\n"
+        f"📢 Чаты: {chats_text}\n"
         f"🔗 Кнопки: {btn_text}\n\n"
         "Все верно?"
     )
@@ -219,12 +226,19 @@ async def show_autopost_preview(message: Message, state: FSMContext):
     kb.row(InlineKeyboardButton(text="✅ Все верно", callback_data="autopost_save"))
     kb.row(InlineKeyboardButton(text="❌ Отмена", callback_data="autopost_cancel"))
     
+    # Обрати внимание: edit_text не сработает, если было отправлено фото, поэтому используем edit_caption для медиа
     if data["file_type"] == "photo":
-        await message.reply_photo(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        if message.caption is not None:
+            await message.edit_caption(caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        else:
+            await message.answer_photo(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
     elif data["file_type"] == "video":
-        await message.reply_video(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        if message.caption is not None:
+            await message.edit_caption(caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        else:
+            await message.answer_video(data["file_id"], caption=text, reply_markup=kb.as_markup(), parse_mode="HTML")
     else:
-        await message.reply(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        await message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
 
 @router.callback_query(F.data == "autopost_save", AutopostCreate.confirming)
 async def autopost_save(cb: CallbackQuery, state: FSMContext):
@@ -238,6 +252,7 @@ async def autopost_save(cb: CallbackQuery, state: FSMContext):
         "file_type": data["file_type"],
         "interval_minutes": data["interval"],
         "buttons": data["buttons"],
+        "target_chats": data["selected_chats"], # <--- СОХРАНЯЕМ ВЫБРАННЫЕ ЧАТЫ
         "is_active": True
     }).execute()
     
@@ -284,3 +299,50 @@ async def autopost_edit_text_save(message: Message, state: FSMContext):
     # Эмулируем нажатие на просмотр конфига, чтобы вернуть меню
     cb = CallbackQuery(id="0", from_user=message.from_user, chat_instance="0", message=message, data=f"autopost_view:{conf_id}")
     await autopost_view(cb)
+    
+async def show_chats_selection(message_or_cb, state: FSMContext, selected_ids: list):
+    await state.set_state(AutopostCreate.choosing_chats)
+    await state.update_data(selected_chats=selected_ids)
+    
+    kb = InlineKeyboardBuilder()
+    for chat in REQUIRED_CHATS:
+        # Если чат уже выбран, ставим галочку
+        is_selected = chat["id"] in selected_ids
+        btn_text = f"✅ {chat['title']}" if is_selected else chat["title"]
+        kb.row(InlineKeyboardButton(text=btn_text, callback_data=f"autopost_toggle_chat:{chat['id']}"))
+        
+    kb.row(InlineKeyboardButton(text="Готово ➡️", callback_data="autopost_chats_done"))
+    
+    text = "📢 <b>В какие чаты постить?</b>\nВыберите чаты из списка ниже и нажмите «Готово»:"
+    
+    if isinstance(message_or_cb, Message):
+        await message_or_cb.reply(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+    else:
+        await message_or_cb.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+
+@router.callback_query(F.data.startswith("autopost_toggle_chat:"))
+async def autopost_toggle_chat(cb: CallbackQuery, state: FSMContext):
+    chat_id = int(cb.data.split(":")[1])
+    data = await state.get_data()
+    selected = data.get("selected_chats", [])
+    
+    if chat_id in selected:
+        selected.remove(chat_id)
+    else:
+        selected.append(chat_id)
+        
+    await show_chats_selection(cb, state, selected)
+    await cb.answer()
+
+@router.callback_query(F.data == "autopost_chats_done")
+async def autopost_chats_done(cb: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    selected = data.get("selected_chats", [])
+    
+    if not selected:
+        await cb.answer("❌ Выберите хотя бы один чат!", show_alert=True)
+        return
+        
+    # Теперь показываем предпросмотр (передаем cb.message, чтобы отредактировать сообщение)
+    await show_autopost_preview(cb.message, state)
+    await cb.answer()
