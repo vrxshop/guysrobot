@@ -49,7 +49,7 @@ async def start_deeplink(message: Message, command: CommandObject):
             return
             
         # Рассчитываем комиссию для отображения
-        comm_money = deal["amount"] * 0.03
+        comm_money = deal["amount"] * 0.02
         # Партнер платит ту часть, которую не платит создатель
         partner_comm_percent = 100 - deal["commission_percent"]
         my_part_money = comm_money * (partner_comm_percent / 100)
@@ -63,7 +63,7 @@ async def start_deeplink(message: Message, command: CommandObject):
             f"Код сделки: <code>{deal_code}</code>\n"
             f"Ваша роль: {'Продавец' if deal['creator_role'] == 'buyer' else 'Покупатель'}\n"
             f"Сумма сделки: {deal['amount']:.2f} USDT\n\n"
-            f"Комиссия сервиса: 3%\n"
+            f"Комиссия сервиса: 2%\n"
             f"Комиссия делится: вы {partner_comm_percent}%, другая сторона {deal['commission_percent']}%\n"
             f"Комиссия в деньгах: всего {comm_money:.2f} USDT, ваша часть {my_part_money:.2f} USDT\n\n"
             f"Условия сделки:\n{deal['terms']}\n\n"
@@ -93,8 +93,8 @@ async def start_deeplink(message: Message, command: CommandObject):
 def get_main_menu_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.row(
-        InlineKeyboardButton(text="✅ Создать сделку • комиссия 3%", callback_data="menu_create_deal"),
-    )
+        InlineKeyboardButton(text="✅ Создать сделку • комиссия 2%", callback_data="menu_create_deal"),
+     
     builder.row(
         InlineKeyboardButton(text="🔗 Мой профиль", callback_data="menu_profile"),
     )
@@ -116,7 +116,7 @@ async def start_plain(message: Message):
     text = (
         "<b>ДОБРО ПОЖАЛОВАТЬ В BSG АВТОГАРАНТ</b>\n\n"
         "Безопасное сопровождение сделок между участниками.\n"
-        "Комиссия сервиса: 3%\n\n"
+        "Комиссия сервиса: 2%\n\n"
         f"Ваш ID: <code>{user_id}</code>\n\n"
         "⬇️ Выберите действие ниже."
     )

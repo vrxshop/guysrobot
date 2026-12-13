@@ -104,7 +104,7 @@ async def deal_step3(message: Message, state: FSMContext):
         "⚖️ <b>СОЗДАНИЕ СДЕЛКИ · ШАГ 3/6</b>\n\n"
         "<b>Комиссия сервиса</b>\n\n"
         f"Сумма сделки: {amount:.2f} USDT\n"
-        "Комиссия: 3%\n"
+        "Комиссия: 2%\n"
         "Выберите долю комиссии, которую оплачиваете вы.\n\n"
         "• 0% — комиссию оплачивает партнёр\n"
         "• 50% — комиссия делится поровну\n"
@@ -276,7 +276,7 @@ async def deal_pay(cb: CallbackQuery):
     user = get_user_row(user_id) or {}
     balance = float(user.get("balance", 0))
     
-    comm_money = deal["amount"] * 0.03
+    comm_money = deal["amount"] * 0.02
     buyer_comm_percent = deal["commission_percent"] if deal["creator_role"] == "buyer" else (100 - deal["commission_percent"])
     buyer_pays = deal["amount"] + (comm_money * (buyer_comm_percent / 100))
     
@@ -675,7 +675,7 @@ async def arbiter_decision_buyer(cb: CallbackQuery):
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    refund = deal["amount"] * 0.97
+    refund = deal["amount"] * 0.98
     
     supabase.rpc("add_balance", {"p_user_id": buyer_id, "p_amount": refund}).execute()
     supabase.table("deals").update({"status": "resolved_buyer", "dispute_status": "resolved"}).eq("deal_code", deal_code).execute()
@@ -708,7 +708,7 @@ async def arbiter_decision_seller(cb: CallbackQuery):
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    payout = deal["amount"] * 0.97
+    payout = deal["amount"] * 0.98
     
     supabase.rpc("add_balance", {"p_user_id": seller_id, "p_amount": payout}).execute()
     supabase.table("deals").update({"status": "resolved_seller", "dispute_status": "resolved"}).eq("deal_code", deal_code).execute()
@@ -741,7 +741,7 @@ async def arbiter_decision_split(cb: CallbackQuery):
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     
-    half = math.floor((deal["amount"] * 0.97 / 2) * 100) / 100
+    half = math.floor((deal["amount"] * 0.98 / 2) * 100) / 100
     
     supabase.rpc("add_balance", {"p_user_id": buyer_id, "p_amount": half}).execute()
     supabase.rpc("add_balance", {"p_user_id": seller_id, "p_amount": half}).execute()
@@ -848,8 +848,8 @@ async def deal_success_final(cb: CallbackQuery):
     seller_id = deal["partner_id"] if deal["creator_role"] == "buyer" else deal["creator_id"]
     buyer_id = deal["creator_id"] if deal["creator_role"] == "buyer" else deal["partner_id"]
     
-    # Начисляем продавцу 97% от суммы сделки (3% комиссия сервиса)
-    seller_gets = deal["amount"] * 0.97
+    # Начисляем продавцу 97% от суммы сделки (2% комиссия сервиса)
+    seller_gets = deal["amount"] * 0.98
     
     supabase.rpc("add_balance", {"p_user_id": seller_id, "p_amount": seller_gets}).execute()
     supabase.table("deals").update({"status": "completed"}).eq("deal_code", deal_code).execute()
