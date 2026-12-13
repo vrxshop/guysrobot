@@ -1,16 +1,13 @@
-# main.py
 import asyncio
 import logging
 import datetime
-from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram import Bot, Dispatcher
-from config import BOT_TOKEN
-from keep_alive import start_web_server
-from handlers import rep, info, start, broadcast, deeplink, rep_list_cb, menu_cb, chat_guard
-from handlers import deals
-from handlers import admin_panel
-from handlers import autopost
+from aiogram.types import InlineKeyboardButton
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from db import supabase
+from config import BOT_TOKEN
+from OP import REQUIRED_CHATS
+from keep_alive import start_web_server
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
