@@ -73,7 +73,7 @@ def get_wallet_kb():
 async def cb_back(cb: CallbackQuery):
     user_id = cb.from_user.id
     text = (
-        "<b>ДОБРО ПОЖАЛОВАТЬ В BSG АВТОГАРАНТ</b>\n\n"
+        "<b>ДОБРО ПОЖАЛОВАТЬ В PG АВТОГАРАНТ</b>\n\n"
         "Безопасное сопровождение сделок между участниками.\n"
         "Комиссия сервиса: 2%\n\n"
         f"Ваш ID: <code>{user_id}</code>\n\n"
@@ -101,7 +101,7 @@ async def cb_extra(cb: CallbackQuery):
 
 @router.callback_query(F.data == "menu_projects")
 async def cb_projects(cb: CallbackQuery):
-    text = "🧩 <b>BSG PORTAL</b>\nНебольшое портал-бот пространство для наших проектов.\nЖми кнопку ниже 👇"
+    text = "🧩 <b>PG PORTAL</b>\nНебольшое портал-бот пространство для наших проектов.\nЖми кнопку ниже 👇"
     await cb.message.edit_text(text=text, reply_markup=get_projects_kb(), parse_mode="HTML")
     await cb.answer()
 
@@ -225,7 +225,7 @@ async def cb_wallet(cb: CallbackQuery):
     balance = float(user.get("balance", 0))
     
     text = (
-        "💼 <b>КОШЕЛЁК BSG</b>\n\n"
+        "💼 <b>КОШЕЛЁК PG</b>\n\n"
         f"💰 Баланс: {balance:.2f} USDT\n"
         "➕ Пополнено: 0 USDT\n"
         "➖ Выведено: 0 USDT\n\n"
