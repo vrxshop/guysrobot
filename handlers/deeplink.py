@@ -114,7 +114,7 @@ async def start_plain(message: Message):
     upsert_user(user_id, message.from_user.username, message.from_user.first_name)
     
     text = (
-        "<b>ДОБРО ПОЖАЛОВАТЬ В BSG АВТОГАРАНТ</b>\n\n"
+        "<b>ДОБРО ПОЖАЛОВАТЬ В PG АВТОГАРАНТ</b>\n\n"
         "Безопасное сопровождение сделок между участниками.\n"
         "Комиссия сервиса: 2%\n\n"
         f"Ваш ID: <code>{user_id}</code>\n\n"
