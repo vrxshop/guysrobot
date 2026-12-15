@@ -19,12 +19,12 @@ class Topup(StatesGroup):
 
 # ================= НАСТРОЙКИ ССЫЛОК =================
 URL_TERMS = "https://telegra.ph/Polzovatelskoe-soglashenie-Guysrobot-12-13"
-URL_RULES = "https://telegra.ph/Pravila-PG-12-13"
+URL_RULES = "https://telegra.ph/Pravila-12-15-364"
 URL_FAQ = "https://telegra.ph/FAQ-12-13-26"
 URL_ARBITRAGE = "https://telegra.ph/Arbitrazh-kak-vyzvat-i-kak-prohodit-12-13"
 URL_FORBIDDEN = "https://telegra.ph/Zapreshchyonnye-sdelki-12-13"
 URL_PG_LOBBY = "https://t.me/guysportalbot"
-URL_PROFILE_RULES = "https://telegra.ph/Pravila-PG-12-13"
+URL_PROFILE_RULES = "https://telegra.ph/Pravila-12-15-364"
 
 # ================= КЛАВИАТУРЫ =================
 def get_main_menu_kb():
