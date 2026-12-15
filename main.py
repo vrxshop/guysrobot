@@ -9,6 +9,7 @@ from db import supabase
 from config import BOT_TOKEN
 from OP import REQUIRED_CHATS
 from keep_alive import start_web_server
+from handlers import moderation
 
 # Глобальные переменные (без дублей!)
 bot = Bot(BOT_TOKEN)
@@ -88,6 +89,7 @@ async def main():
     
     # Самым последним — сторожевой (чтобы не перехватывал команды)
     dp.include_router(chat_guard.router)
+    dp.include_router(moderation.router)
 
     # 3. Запускаем фоновую задачу автопостинга
     asyncio.create_task(autopost_worker())
