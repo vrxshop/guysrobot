@@ -56,22 +56,16 @@ async def check_all_subscriptions(bot, user_id: int) -> bool:
 async def check_user_in_chat(message: Message, bot):
     user_id = message.from_user.id
     
-    # Пропускаем самого бота
     if user_id == bot.id:
         return
 
     # 1. Проверяем подписку
     is_subscribed = await check_all_subscriptions(bot, user_id)
     if is_subscribed:
-        return # Всё ок
+        return
 
-    # 2. Удаляем сообщение
-    try:
-        await message.delete()
-    except Exception as e:
-        logging.error(f"Не могу удалить сообщение. Бот админ? {e}")
-
-    # 3. Пытаемся написать в ЛС
+    # 2. Сначала пытаемся написать в ЛС (пока сообщение еще не удалено)
+    sent_to_dm = False
     try:
         channels_list = "\n".join([f"- {c['title']}" for c in REQUIRED_CHATS])
         kb = InlineKeyboardBuilder()
@@ -85,12 +79,21 @@ async def check_user_in_chat(message: Message, bot):
             "Также откройте PORTAL и пройдите капчу.",
             reply_markup=kb.as_markup()
         )
+        sent_to_dm = True
     except Exception as e:
-        # 4. Если ЛС заблокированы — отвечаем в чате
         logging.warning(f"Не могу написать в ЛС {user_id}: {e}")
+
+    # 3. Удаляем сообщение
+    try:
+        await message.delete()
+    except Exception as e:
+        logging.error(f"Не могу удалить сообщение. Бот админ? {e}")
+
+    # 4. Если в ЛС написать не удалось — отвечаем в чат (новым сообщением, а не reply)
+    if not sent_to_dm:
         try:
             link_text = f'<a href="{BOT_LINK}">напишите боту в личку /start</a>'
-            await message.reply(
+            await message.answer(
                 f"Ваше сообщение удалено. Чтобы вы смогли писать в чат, {link_text}",
                 parse_mode="HTML"
             )
