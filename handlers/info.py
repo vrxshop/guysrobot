@@ -12,6 +12,7 @@ router = Router()
 @router.message(Command("и"))
 async def show_info(message: Message):
     parts = message.text.split(maxsplit=1)
+    
     if len(parts) < 2:
         # Если аргумента нет — показываем репутацию самого автора
         target_id = message.from_user.id
@@ -25,16 +26,6 @@ async def show_info(message: Message):
             except ValueError:
                 await message.reply("❌ Некорректный ID.")
                 return
-
-    target_raw = parts[1].strip()
-    if target_raw.startswith("@"):
-        target_id = await resolve_username(target_raw)
-    else:
-        try:
-            target_id = int(target_raw)
-        except ValueError:
-            await message.reply("❌ Некорректный ID.")
-            return
 
     if not target_id:
         await message.reply("❌ Пользователь не найден в базе.")
@@ -70,26 +61,19 @@ async def show_info(message: Message):
     
     deals_count = len(deals_data)
     deals_sum = 0.0
-    
     arb_plus = 0
     arb_minus = 0
     arb_split = 0
-    arb_total_sum = 0.0  # Сумма всех арбитражей в деньгах
+    arb_total_sum = 0.0
 
     for d in deals_data:
         amount = float(d["amount"])
-        
-        # Общая сумма завершенных сделок
         if d["status"] in ["completed", "resolved_buyer", "resolved_seller", "resolved_split"]:
             deals_sum += amount
-            
-        # Считаем арбитражи
         if d.get("dispute_status") == "resolved":
-            arb_total_sum += amount  # Добавляем сумму сделки в общую сумму арбитражей
-            
+            arb_total_sum += amount
             is_creator = (d.get("creator_id") == target_id)
             my_role = d.get("creator_role") if is_creator else ("seller" if d.get("creator_role") == "buyer" else "buyer")
-            
             if d["status"] == "resolved_buyer":
                 if my_role == "buyer": arb_plus += 1
                 else: arb_minus += 1
