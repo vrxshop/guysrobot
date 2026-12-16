@@ -59,6 +59,9 @@ async def check_user_in_chat(message: Message, bot):
     if user_id == bot.id:
         return
 
+    from config import ADMIN_IDS
+    if user_id in ADMIN_IDS:
+        return
     # 1. Проверяем подписку
     is_subscribed = await check_all_subscriptions(bot, user_id)
     if is_subscribed:
