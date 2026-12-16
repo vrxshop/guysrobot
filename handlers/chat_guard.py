@@ -76,6 +76,42 @@ async def check_user_in_chat(message: Message, bot):
     from config import ADMIN_IDS
     if user_id in ADMIN_IDS:
         return
+        
+        # --- ПРОВЕРКА ССЫЛОК ---
+    text = message.text or message.caption or ""
+    if "https://" in text:
+        # Удаляем сообщение
+        try:
+            await message.delete()
+        except Exception as e:
+            logging.error(f"Не могу удалить сообщение: {e}")
+        
+        # Выдаём мут на 60 минут
+        import datetime
+        expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=60)
+        try:
+            await bot.restrict_chat_member(
+                chat_id=message.chat.id,
+                user_id=user_id,
+                permissions={"can_send_messages": False, "can_send_media_messages": False, "can_send_polls": False, "can_send_other_messages": False, "can_add_web_page_previews": False},
+                until_date=expires
+            )
+        except Exception as e:
+            logging.error(f"Не могу замутить: {e}")
+        
+        # Сохраняем мут в БД
+        from db import supabase
+        supabase.table("mutes").insert({
+            "user_id": user_id,
+            "admin_id": bot.id,
+            "reason": "Отправка ссылки (автомут)",
+            "duration_minutes": 60,
+            "expires_at": expires.isoformat(),
+            "is_active": True
+        }).execute()
+        
+        await message.answer(f"🔇 Пользователь @{message.from_user.username or user_id} замучен на 60 минут за отправку ссылки.")
+        return
     # 1. Проверяем подписку
     is_subscribed = await check_all_subscriptions(bot, user_id)
     if is_subscribed:
