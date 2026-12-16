@@ -52,7 +52,21 @@ async def check_all_subscriptions(bot, user_id: int) -> bool:
 
 # Ловим сообщения в группах, но НЕ команды (начинающиеся на /)
 # Роутер должен быть подключен ПОСЛЕДНИМ в main.py
-@router.message(F.chat.type.in_({"group", "supergroup"}), ~F.text.startswith("/"))
+@router.message(
+    F.chat.type.in_({"group", "supergroup"}),
+    ~F.text.startswith("/"),
+    F.from_user.id != None,  # только сообщения от пользователей
+    ~F.new_chat_members,      # не реагируем на вход новых участников
+    ~F.left_chat_member,      # не реагируем на выход участников
+    ~F.new_chat_title,        # не реагируем на смену названия
+    ~F.new_chat_photo,        # не реагируем на смену аватарки
+    ~F.pinned_message,        # не реагируем на закрепление
+    ~F.group_chat_created,    # не реагируем на создание группы
+    ~F.supergroup_chat_created,
+    ~F.channel_chat_created,
+    ~F.migrate_to_chat_id,
+    ~F.migrate_from_chat_id,
+)
 async def check_user_in_chat(message: Message, bot):
     user_id = message.from_user.id
     
