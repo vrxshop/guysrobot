@@ -13,8 +13,18 @@ router = Router()
 async def show_info(message: Message):
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2:
-        await message.reply("❌ Формат: `/и @user` или `/и 123456789`")
-        return
+        # Если аргумента нет — показываем репутацию самого автора
+        target_id = message.from_user.id
+    else:
+        target_raw = parts[1].strip()
+        if target_raw.startswith("@"):
+            target_id = await resolve_username(target_raw)
+        else:
+            try:
+                target_id = int(target_raw)
+            except ValueError:
+                await message.reply("❌ Некорректный ID.")
+                return
 
     target_raw = parts[1].strip()
     if target_raw.startswith("@"):
